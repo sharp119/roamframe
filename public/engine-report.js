@@ -1,7 +1,7 @@
 // Interactive dashboard route-map renderer + high-resolution PNG Infographic
 // and zero-dependency multi-page ISO PDF-1.4 Travel Analytics Report generator.
 
-import { project } from './engine-plan.js'
+import { project, WORLD } from './engine-plan.js'
 
 export const MONTH_PALETTE = [
   '#ffb236', '#f75f9a', '#39e7fc', '#aaff65',
@@ -12,7 +12,7 @@ export const MONTH_PALETTE = [
 const HEAT_COLORS = ['#0b1c26', '#113a3a', '#1b6b61', '#3cb89f', '#8ff3db']
 
 // Draw a crisp 2D cartographic route preview highlighting included legs in month colors and excluded stops dimmed
-export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 300) {
+export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 300, mosaic = null) {
   const ratio = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1
   const W = Math.round(widthCss * ratio)
   const H = Math.round(heightCss * ratio)
@@ -74,6 +74,25 @@ export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 
   const sc = Math.min((W - padX * 2) / spanX, (H - padY * 2) / spanY)
   const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5
   const toScreen = (x, y) => [(x - cx) * sc + W * 0.5, (y - cy) * sc + H * 0.5]
+
+  // The bundled demo mosaic covers columns 264–275 and rows 177–185 at zoom 9.
+  if (mosaic) {
+    const side = WORLD / 512
+    const [left, top] = toScreen(8 * side, -79 * side)
+    ctx.save()
+    ctx.globalAlpha = 0.72
+    ctx.drawImage(mosaic, left, top, 12 * side * sc, 9 * side * sc)
+    ctx.restore()
+    // Blend the finite demo mosaic into the map at very wide aspect ratios.
+    const right = left + 12 * side * sc
+    for (const [edge, dir] of [[left, 1], [right, -1]]) {
+      const shade = ctx.createLinearGradient(edge, 0, edge + dir * side * sc * 1.8, 0)
+      shade.addColorStop(0, '#0b100f')
+      shade.addColorStop(1, '#0b100f00')
+      ctx.fillStyle = shade
+      ctx.fillRect(0, 0, W, H)
+    }
+  }
 
   // Draw unticked/excluded stops as muted hollow markers first
   for (const p of projEx) {
@@ -286,7 +305,8 @@ function renderDashboardPageCanvas(analytics, title) {
   const mapCanvas = document.createElement('canvas')
   mapCanvas.width = W - M * 2
   mapCanvas.height = 450
-  drawAnalyticsMap(mapCanvas, analytics, W - M * 2, 450)
+  // Excluded stops belong only in the interactive editor.
+  drawAnalyticsMap(mapCanvas, { ...analytics, excludedLeaves: [] }, W - M * 2, 450)
   ctx.save()
   roundRect(ctx, M, 186, W - M * 2, 450, 20)
   ctx.clip()

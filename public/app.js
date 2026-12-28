@@ -162,8 +162,8 @@ function openShareCardDialog({
   $('cardTitle').textContent = `${(title || 'Travels').toUpperCase()}${year ? ' · ' + year : ''}`
   $('cardSpec').textContent = `${spec} · 1080p`
   $('cardMetrics').textContent = [kmText, daysText, formatBytes(videoBlob.size)].filter(Boolean).join('  ·  ')
-  $('cardBadge').textContent = kind === '5s HD preview' ? '5-Second HD Clip Ready' : '1080p Film Ready'
-  $('shareHeading').textContent = `${title || 'Your'} travel film`
+  $('cardBadge').textContent = kind === '5s HD preview' ? '5-second clip ready' : 'Film ready'
+  $('shareHeading').textContent = title || 'Your film'
   $('shareSub').textContent = subtitle || 'Download a copy to keep.'
 
   $('movie').src = downloadURL
@@ -362,10 +362,7 @@ $('scrub').oninput = () => {
 }
 window.onresize = () => {
   hero?.(travel)
-  if (currentAnalytics && !$('stepCurate').hidden) {
-    const rect = $('analyticsMap').getBoundingClientRect()
-    drawAnalyticsMap($('analyticsMap'), currentAnalytics, Math.max(320, rect.width || 680), 260)
-  }
+  if (currentAnalytics) drawOverview(currentAnalytics)
 }
 for (const b of all('[data-open]')) b.onclick = () => show(b.dataset.open)
 for (const b of all('.close')) b.onclick = () => b.closest('dialog').close()
@@ -424,25 +421,20 @@ async function switchStep(step, initialFrame = null) {
   const isCurate = step === 'curate'
   if (isCurate) pause(false)
 
-  $('tabCurate').setAttribute('aria-selected', String(isCurate))
-  $('tabStudio').setAttribute('aria-selected', String(!isCurate))
   $('stepCurate').hidden = !isCurate
   $('stepStudio').hidden = isCurate
   $('toStudio').hidden = !isCurate
   $('toCurate').hidden = isCurate
 
   if (isCurate && currentAnalytics) {
-    requestAnimationFrame(() => {
-      const rect = $('analyticsMap').getBoundingClientRect()
-      drawAnalyticsMap($('analyticsMap'), currentAnalytics, Math.max(320, rect.width || 680), 260)
-    })
+    drawOverview(currentAnalytics)
   } else if (!isCurate && studioDirty && data) {
     await rebuildStudioFilm(initialFrame)
   }
 }
 
-$('tabCurate').onclick = $('toCurate').onclick = $('openFullAnalytics').onclick = () => switchStep('curate')
-$('tabStudio').onclick = $('toStudio').onclick = () => switchStep('studio')
+$('toCurate').onclick = $('openFullAnalytics').onclick = () => { switchStep('curate'); window.scrollTo(0, 0) }
+$('toStudio').onclick = () => { switchStep('studio'); window.scrollTo(0, 0) }
 
 // Grouping mode toggle in Step 1 (Month & Date vs. City & Sub-places)
 $('groupMonth').onclick = () => {
@@ -460,7 +452,7 @@ $('groupPlace').onclick = () => {
 $('placeSearch').oninput = () => renderTrees()
 
 $('resetSelection').onclick = () => {
-  excludedLeaves.clear()
+  for (const leaf of currentHierarchy?.leaves || []) excludedLeaves.delete(leaf.id)
   onSelectionChanged()
 }
 
@@ -533,6 +525,7 @@ function buildTreeDom(container, query = '', compact = false) {
       const toggleBtn = document.createElement('button')
       toggleBtn.type = 'button'
       toggleBtn.className = 'vToggle'
+      toggleBtn.setAttribute('aria-expanded', String(isOpen))
       const titleDiv = document.createElement('div')
       titleDiv.className = 'vTitle'
       const strong = document.createElement('strong')
@@ -550,6 +543,7 @@ function buildTreeDom(container, query = '', compact = false) {
       body.hidden = !isOpen
 
       toggleBtn.onclick = () => {
+        toggleBtn.setAttribute('aria-expanded', String(body.hidden))
         const openNow = !body.hidden
         body.hidden = openNow
         card.classList.toggle('vExpanded', !openNow)
@@ -578,6 +572,7 @@ function buildTreeDom(container, query = '', compact = false) {
         const hBtn = document.createElement('button')
         hBtn.type = 'button'
         hBtn.className = 'vToggle'
+        hBtn.setAttribute('aria-expanded', String(hOpen))
         const hTitle = document.createElement('div')
         hTitle.className = 'vTitle'
         const hStrong = document.createElement('strong')
@@ -595,6 +590,7 @@ function buildTreeDom(container, query = '', compact = false) {
         leavesBox.hidden = !hOpen
 
         hBtn.onclick = () => {
+          hBtn.setAttribute('aria-expanded', String(leavesBox.hidden))
           const openNow = !leavesBox.hidden
           leavesBox.hidden = openNow
           subCard.classList.toggle('vExpanded', !openNow)
@@ -663,6 +659,7 @@ function buildTreeDom(container, query = '', compact = false) {
       const toggleBtn = document.createElement('button')
       toggleBtn.type = 'button'
       toggleBtn.className = 'vToggle'
+      toggleBtn.setAttribute('aria-expanded', String(isOpen))
       const titleDiv = document.createElement('div')
       titleDiv.className = 'vTitle'
       const strong = document.createElement('strong')
@@ -680,6 +677,7 @@ function buildTreeDom(container, query = '', compact = false) {
       body.hidden = !isOpen
 
       toggleBtn.onclick = () => {
+        toggleBtn.setAttribute('aria-expanded', String(body.hidden))
         const openNow = !body.hidden
         body.hidden = openNow
         card.classList.toggle('vExpanded', !openNow)
@@ -708,6 +706,7 @@ function buildTreeDom(container, query = '', compact = false) {
         const sBtn = document.createElement('button')
         sBtn.type = 'button'
         sBtn.className = 'vToggle'
+        sBtn.setAttribute('aria-expanded', String(sOpen))
         const sTitle = document.createElement('div')
         sTitle.className = 'vTitle'
         const sStrong = document.createElement('strong')
@@ -725,6 +724,7 @@ function buildTreeDom(container, query = '', compact = false) {
         leavesBox.hidden = !sOpen
 
         sBtn.onclick = () => {
+          sBtn.setAttribute('aria-expanded', String(leavesBox.hidden))
           const openNow = !leavesBox.hidden
           leavesBox.hidden = openNow
           subCard.classList.toggle('vExpanded', !openNow)
@@ -775,30 +775,36 @@ function renderTrees() {
   buildTreeDom($('studioTree'), '', true)
 }
 
+function drawOverview(analytics) {
+  if ($('stepCurate').hidden) return
+  const canvas = $('analyticsMap')
+  drawAnalyticsMap(canvas, analytics, canvas.clientWidth, canvas.clientHeight, isDemo ? alps : null)
+}
+
 function renderDashboard(analytics) {
-  $('dashSpan').textContent = `${analytics.dateSpan} · ${analytics.keptLeavesCount} of ${analytics.totalLeavesCount} stops included`
+  $('dashSpan').textContent = analytics.dateSpan
+  $('mapLegend').textContent = analytics.excludedLeavesCount ? 'Route by month · Hollow markers are excluded from reports' : 'Route by month'
   $('curateSummary').textContent = analytics.excludedLeavesCount
     ? `${analytics.keptLeavesCount} included · ${analytics.excludedLeavesCount} hidden`
-    : `All ${analytics.totalLeavesCount} dated stops included`
+    : `All ${analytics.totalLeavesCount} stops selected`
   $('resetSelection').hidden = analytics.excludedLeavesCount === 0
+  $('toStudio').disabled = analytics.keptPointsCount < 2
+  $('downloadPng').disabled = $('downloadPdf').disabled = !analytics.keptPointsCount
   $('drawerCount').textContent = analytics.excludedLeavesCount
     ? `${analytics.keptLeavesCount}/${analytics.totalLeavesCount} included`
     : `All ${analytics.totalLeavesCount} included`
 
   // 1. 2D Route Footprint Map
-  if (!$('stepCurate').hidden) {
-    const rect = $('analyticsMap').getBoundingClientRect()
-    drawAnalyticsMap($('analyticsMap'), analytics, Math.max(320, rect.width || 680), 260)
-  }
+  drawOverview(analytics)
 
-  // 2. 6 KPI Bento Cards
+  // 2. 6 trip metrics
   const kpiBox = $('kpiGrid')
   kpiBox.replaceChildren()
   const kpis = [
     ['Total distance', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
-    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, `Longest streak: ${analytics.longestStreak}d`],
-    ['Cities & areas', `${analytics.hubCount} hubs · ${analytics.subPlaceCount} areas`, `${analytics.keptPointsCount.toLocaleString()} GPS points`],
-    ['Farthest stop', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'Within single hub'],
+    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, `${analytics.longestStreak} ${analytics.longestStreak === 1 ? 'day' : 'days'} in a row`],
+    ['Regions', analytics.hubCount.toLocaleString(), `${analytics.subPlaceCount} local areas`],
+    ['Farthest stop', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'One region'],
     ['Peak month', analytics.peakMonth ? analytics.peakMonth.short + ' ' + analytics.peakMonth.ym.slice(0, 4) : '—', analytics.peakMonth ? `${Math.round(analytics.peakMonth.km).toLocaleString()} km · ${analytics.peakMonth.daysCount}d` : '—'],
     ['Biggest day', analytics.peakDay ? `${Math.round(analytics.peakDay.km).toLocaleString()} km` : '—', analytics.peakDay ? `${analytics.peakDay.dayLabel} (${analytics.peakDay.place})` : '—']
   ]
@@ -816,6 +822,7 @@ function renderDashboard(analytics) {
   const barWrap = $('monthlyChart')
   barWrap.replaceChildren()
   const months = analytics.monthly.slice(-16)
+  $('monthlyLegend').textContent = analytics.monthly.length > 16 ? 'Last 16 months · km' : 'Kilometres'
   const maxKm = Math.max(1, ...months.map(m => m.km))
   for (const m of months) {
     const col = document.createElement('div')
@@ -839,7 +846,7 @@ function renderDashboard(analytics) {
   }
 
   // 4. 365-Day Calendar Heatmap SVG
-  $('heatmapTitle').textContent = `${analytics.anchorYear} Daily Movement Heatmap`
+  $('heatmapTitle').textContent = `Daily movement · ${analytics.anchorYear}`
   const heatColors = ['#0b1c26', '#113a3a', '#1b6b61', '#3cb89f', '#8ff3db']
   const svgNs = 'http://www.w3.org/2000/svg'
   const svg = document.createElementNS(svgNs, 'svg')
@@ -1020,7 +1027,7 @@ function leaveEditorToHome(pushHistory = true) {
   windowSamples = []
   $('preview').hidden = true
   $('editor').hidden = true; $('landing').hidden = $('strip').hidden = false
-  for (const id of ['period', 'month', 'stats', 'rangeHint', 'detail', 'empty', 'cacheStatus', 'verticalTree', 'studioTree', 'kpiGrid']) $(id).replaceChildren()
+  for (const id of ['period', 'month', 'stats', 'detail', 'empty', 'cacheStatus', 'verticalTree', 'studioTree', 'kpiGrid']) $(id).replaceChildren()
   if (pushHistory && location.hash === '#editor') {
     history.replaceState(null, '', location.pathname + location.search)
   }
@@ -1140,7 +1147,6 @@ async function loadProject(input, demo, restore = null) {
   $('month').replaceChildren(...months.map(m => new Option(m, m)))
   $('period').replaceChildren(...years.map(y => new Option(y, y)), new Option('Specific month', 'month'), new Option('Custom dates', 'custom'), new Option('All history', 'all'))
   const days = data.points.reduce(([a, b], p) => [p.day < a ? p.day : a, p.day > b ? p.day : b], ['9999-12-31', ''])
-  $('rangeHint').textContent = days.join(' – ')
 
   if (restore) {
     $('period').value = restore.period
@@ -1168,7 +1174,7 @@ async function loadProject(input, demo, restore = null) {
   $('placeSearch').value = ''
 
   $('editor').hidden = false; $('strip').hidden = $('landing').hidden = true
-  $('source').textContent = demo ? 'Demo trip' : 'Your Timeline'
+  $('source').textContent = demo ? 'The Alps' : 'Your Timeline'
   if (location.hash !== '#editor') history.pushState({ editor: true }, '', '#editor')
 
   await refreshDateWindow(restore?.position ?? null, restore?.activeStep || 'curate')
@@ -1178,7 +1184,7 @@ async function loadProject(input, demo, restore = null) {
 function drawPreview() {
   if (aborter) return
   const sharp = renderer.renderFrame($('preview'), position, scheduleRedraw)
-  $('resolution').textContent = sharp ? '1080p' : 'Reduced map detail'
+  $('resolution').textContent = sharp ? '1080p' : 'Loading map detail…'
 }
 
 function scheduleRedraw() {
@@ -1186,11 +1192,11 @@ function scheduleRedraw() {
   redrawQueued = true
   requestAnimationFrame(() => {
     redrawQueued = false
-    if (renderer && !playing) drawPreview()
+    if (renderer && previewReady && !playing) drawPreview()
   })
 }
 
-function renderStatsBento(kmVal, estimated, daysCount, pointsCount) {
+function renderFilmStats(kmVal, estimated, daysCount, pointsCount) {
   const box = $('stats')
   box.replaceChildren()
   const items = [
@@ -1240,7 +1246,6 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
     currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
     studioDirty = true
     $('analyticsBody').hidden = false
-    $('downloadPdf').disabled = $('downloadPng').disabled = false
     await switchStep(targetStep, initialFrame)
     renderTrees()
     renderDashboard(currentAnalytics)
@@ -1254,17 +1259,20 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
     previewReady = false
     checkCodec()
     $('analyticsBody').hidden = true
+    $('stats').replaceChildren()
+    $('spec').textContent = $('resolution').textContent = $('elapsed').textContent = $('detail').textContent = ''
+    $('drawerCount').textContent = 'No stops'
+    $('resetSelection').hidden = true
+    $('toStudio').disabled = true
     $('downloadPdf').disabled = $('downloadPng').disabled = true
     $('curateSummary').textContent = $('dashSpan').textContent = e.message
     $('verticalTree').replaceChildren()
     $('studioTree').replaceChildren()
-    if (targetStep === 'curate') errorBox(e.message)
-    else {
-      renderer = null
+    if (targetStep === 'studio') {
       $('empty').textContent = e.message
       $('loading').hidden = false
       $('preview').hidden = true
-      checkCodec()
+      $('retry').hidden = false
     }
   }
 }
@@ -1272,6 +1280,7 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
 // Build 1080p live film renderer in Step 2 strictly from the user's ticked/curated places & dates
 async function rebuildStudioFilm(initialFrame = null) {
   pause(false); previewReady = false
+  checkCodec()
   clearTimeout(titleTimer)
   renderer = engineRoute = engineFrames = null
   $('preview').hidden = true
@@ -1320,12 +1329,22 @@ async function rebuildStudioFilm(initialFrame = null) {
     position = initialFrame !== null ? Math.min(frameCount - 1, Math.max(0, initialFrame)) : Math.round((frameCount - 1) * 0.36)
     $('preview').className = opt.format
     $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + '  ·  ' + fps + ' fps'
-    renderStatsBento(engineRoute.totalKm, engineRoute.estimated, engineRoute.days, samples.length)
+    renderFilmStats(engineRoute.totalKm, engineRoute.estimated, engineRoute.days, samples.length)
     $('detail').textContent = currentAnalytics.excludedLeavesCount
-      ? `${currentAnalytics.excludedLeavesCount} stops excluded from this film.`
+      ? `${currentAnalytics.excludedLeavesCount} ${currentAnalytics.excludedLeavesCount === 1 ? 'stop' : 'stops'} excluded from this film.`
       : 'Drag the timeline to choose where your clip starts.'
     sync()
 
+    // Do not show an empty map while the first full-detail frame is loading.
+    const planned = renderer
+    $('empty').textContent = 'Loading the first map frame…'
+    try {
+      await atlas.prefetchWindow(engineFrames, portrait, isDemo ? 'cached' : 'satellite', position, position + 1)
+    } catch (error) {
+      if (planned !== renderer) return
+      throw error
+    }
+    if (planned !== renderer) return
     drawPreview()
     $('loading').hidden = true
     $('preview').hidden = false
@@ -1491,7 +1510,7 @@ $('clip').onclick = () => exportFilm(true)
 $('export').onclick = () => exportFilm(false)
 
 async function exportFilm(clip) {
-  if (!renderer || aborter) return
+  if (!previewReady || !renderer || aborter) return
   pause(false)
   const job = aborter = new AbortController()
   const opt = settings()

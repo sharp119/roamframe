@@ -13,7 +13,7 @@ export function createHero(canvas,image,journey){
   const boundaries=route.flatMap((p,i)=>p.day===route[i-1]?.day?[]:[i])
   boundaries.push(route.length)
   const ticks=Array.from(document.querySelectorAll('.ticks span'))
-  const trail=['#ffb236','#ff629f','#43eafd','#acff65','#ff755d','#ff58bf','#ffd245','#00efd6','#bb9eff','#5bd2ff','#ff8469','#d2fb56']
+  const color='#ffcf67'
   let prevWidth=0,prevHeight=0,xy,labels,base
   function layout(w,h){
     prevWidth=w;prevHeight=h
@@ -21,24 +21,29 @@ export function createHero(canvas,image,journey){
     const ratio=Math.min(2,window.devicePixelRatio||1,2600/w)
     canvas.width=w*ratio;canvas.height=h*ratio
     c.setTransform(ratio,0,0,ratio,0,0)
-    const s=mobile?Math.min(w*.129,h*.055):Math.min(w*.080,h*.128)
-    const left=(mobile?.5:.722)*w-6.85*s,top=(mobile?.277:.437)*h-4.35*s
+    // Keep the entire route between the masthead and the transport controls.
+    const s=mobile?Math.min(w*.14,(h-158)/4):Math.min(w*.081,(h-318)/4)
+    const left=(mobile?.5:.70)*w-6.84*s,top=(mobile?(h+65)/2:(h-56)/2)-4.29*s
     const pos=([x,y])=>[left+x*s,top+y*s]
     xy=route.map(p=>pos(p.xy))
     labels=stops.map(([name,lat,lon,dx,dy])=>[name,...pos(alpsXY(lat,lon)),dx,dy])
     base=document.createElement('canvas');base.width=canvas.width;base.height=canvas.height
     const b=base.getContext('2d')
     b.scale(ratio,ratio)
-    b.fillStyle='#050d12';b.fillRect(0,0,w,h)
+    b.fillStyle='#0b100f';b.fillRect(0,0,w,h)
     b.drawImage(image,left,top,s*12,s*9)
-    b.fillStyle='rgba(6,28,37,.3)';b.fillRect(0,0,w,h)
     function fade(grad,stops){
-      for(const [t,alpha] of stops)grad.addColorStop(t,'rgba(4,12,17,'+alpha+')')
+      for(const [t,alpha] of stops)grad.addColorStop(t,'rgba(11,16,15,'+alpha+')')
       b.fillStyle=grad;b.fillRect(0,0,w,h)
     }
-    if(mobile&&top>0)fade(b.createLinearGradient(0,top,0,top+35),[[0,1],[1,0]])
-    if(!mobile)fade(b.createLinearGradient(0,0,w,0),[[0,1],[.16,.97],[.29,.87],[.47,.41],[.66,.03],[1,.09]])
-    fade(b.createLinearGradient(0,0,0,h),mobile?[[0,.94],[.14,.24],[.31,.03],[.45,.7],[.55,1],[1,1]]:[[0,.94],[.19,.17],[.6,0],[.82,.58],[1,1]])
+    if(!mobile){
+      fade(b.createLinearGradient(0,0,w,0),[[0,1],[.18,.96],[.31,.82],[.48,.27],[.67,.02],[1,.16]])
+    }
+    if(left>0)fade(b.createLinearGradient(left,0,left+s*1.6,0),[[0,1],[1,0]])
+    if(left+s*12<w)fade(b.createLinearGradient(left+s*10.4,0,left+s*12,0),[[0,0],[1,1]])
+    if(top>0)fade(b.createLinearGradient(0,top,0,top+s),[[0,1],[1,0]])
+    if(top+s*9<h)fade(b.createLinearGradient(0,top+s*7.4,0,top+s*9),[[0,0],[1,1]])
+    fade(b.createLinearGradient(0,0,0,h),mobile?[[0,.98],[.27,.16],[.55,.02],[.8,.19],[1,1]]:[[0,.88],[.19,.10],[.55,.04],[.74,.23],[.89,.92],[1,1]])
   }
   return t=>{
     const w=canvas.clientWidth,h=canvas.clientHeight
@@ -49,47 +54,40 @@ export function createHero(canvas,image,journey){
     const m=Math.min(11,Math.floor(t*12))
     const cursor=boundaries[m]+(12*t-m)*(boundaries[m+1]-boundaries[m]-1)
     const i=Math.floor(cursor),p=route[i]
-    for(let j=0;j<12;j++)ticks[j].style.color=j<=m?trail[j]:''
-    const color=trail[+p.day.slice(5,7)-1]
+    for(let j=0;j<12;j++)ticks[j].classList.toggle('current',j===m)
     const [x,y]=xy[i].map((v,k)=>v+((xy[i+1]?.[k]??v)-v)*(cursor-i))
     c.lineCap='round';c.lineJoin='round'
+    // A dashed line shows what is still to come.
+    c.beginPath();c.moveTo(x,y)
+    for(let j=i+1;j<xy.length;j++)c.lineTo(...xy[j])
+    c.setLineDash([4,5]);c.strokeStyle='#fffdf1c9';c.lineWidth=1.7;c.stroke();c.setLineDash([])
     c.beginPath()
-    for(const [u,v] of xy)c.lineTo(u,v)
-    c.strokeStyle='#e2f7ff66';c.lineWidth=mobile?1:1.6;c.stroke()
-    let start=0
-    for(let j=1;j<=i+1;j++){
-      if(j<=i&&route[j].day===route[start].day)continue
-      const col=trail[+route[start].day.slice(5,7)-1]
-      c.beginPath()
-      for(let k=start;k<j;k++)c.lineTo(...xy[k])
-      if(j===i+1)c.lineTo(x,y)
-      c.shadowColor=col;c.shadowBlur=9;c.lineWidth=mobile?2.1:3.1;c.strokeStyle=col;c.stroke()
-      c.shadowBlur=0;c.strokeStyle='#ffffffe0';c.lineWidth=.7;c.stroke()
-      start=j
-    }
+    for(let j=0;j<=i;j++)c.lineTo(...xy[j])
+    c.lineTo(x,y)
+    c.strokeStyle='#231d10a0';c.lineWidth=mobile?4:5.5;c.stroke()
+    c.lineWidth=mobile?2.3:3.3;c.strokeStyle=color;c.stroke()
     function circle(a,b,r,fill){
       c.beginPath();c.arc(a,b,r,0,Math.PI*2);c.fillStyle=fill;c.fill()
     }
-    c.font=(mobile?12:Math.min(19,Math.max(14,w*.012)))+'px Sans,sans-serif'
+    c.font=(mobile?12:Math.min(18,Math.max(13,w*.0115)))+'px Sans,sans-serif'
     c.textAlign='center'
     for(const [name,a,b,dx,dy] of labels){
-      if(mobile&&['Bolzano','Como','St. Moritz'].includes(name))continue
-      circle(a,b,mobile?4:5,'#09222e');circle(a,b,mobile?2.5:3.5,'white')
-      c.fillStyle='white';c.shadowColor='#001018';c.shadowBlur=7
+      if((mobile||w<1020)&&['Bolzano','Como','St. Moritz'].includes(name))continue
+      circle(a,b,mobile?4.5:6,'#151a15');circle(a,b,mobile?2.5:3.5,'white')
+      c.fillStyle='white';c.shadowColor='#050807';c.shadowBlur=7
       const tx=a+dx*(mobile?.6:1),ty=b+dy*(mobile?.65:1)
-      c.strokeStyle='#06121a7d';c.lineWidth=3;c.strokeText(name,tx,ty)
+      c.strokeStyle='#11151096';c.lineWidth=3;c.strokeText(name,tx,ty)
       c.fillText(name,tx,ty);c.shadowBlur=0
     }
-    const radius=mobile?5.5:8
-    c.shadowColor=color;c.shadowBlur=25;circle(x,y,radius*1.6,color)
-    c.shadowBlur=10;circle(x,y,radius,'white');c.shadowBlur=0
-    c.strokeStyle='#ffffffcc';c.lineWidth=1.4
-    c.beginPath();c.arc(x,y,radius*(2.6+.3*Math.sin(t*120)),0,Math.PI*2);c.stroke()
+    const radius=mobile?5:7
+    circle(x,y,radius*(3.1+.4*Math.sin(t*120)),'#ffcf6744')
+    circle(x,y,radius+3,'#fffdf1')
+    circle(x,y,radius,'#fba927')
     const km=p.km+((route[i+1]?.km??p.km)-p.km)*(cursor-i)
     meter.textContent=km.toLocaleString('en-US',{maximumFractionDigits:1,minimumFractionDigits:1})+' km'
     seek.value=Math.round(t*1000)
     seek.style.setProperty('--played',t*100+'%')
-    seek.style.setProperty('--cursor',color)
+    seek.setAttribute('aria-valuetext',p.day)
     document.getElementById('heroDate').textContent=new Date(p.day).toLocaleDateString('en-GB',{month:'short',year:'numeric',day:'2-digit',timeZone:'UTC'}).toUpperCase()
   }
 }

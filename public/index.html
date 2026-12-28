@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#050e12">
+<meta name="theme-color" content="#101412">
 <title>Roamframe — Make a travel film from Google Maps Timeline</title>
 <meta name="description" content="Turn your Google Maps Timeline into an animated 1080p travel film and downloadable travel analytics report directly in your browser.">
 <meta property="og:title" content="Roamframe · Your year, in motion">
@@ -50,22 +50,22 @@
   <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
   <div class="wrap intro">
     <h1>Your year,<br><em>in motion<span>.</span></em></h1>
-    <p>Turn your Google Maps Timeline into a cinematic travel film — rendered privately in your browser.</p>
+    <p>Make a 1080p travel film from your Google Maps Timeline. Pick the stops and add your music.</p>
     <div class="actions">
-      <button class="primary import"><svg><use href="#upload"/></svg>Import Timeline</button>
-      <button class="outline demo"><svg><use href="#play"/></svg>Try demo</button>
+      <button class="primary import"><svg><use href="#upload"/></svg>Import timeline</button>
+      <button class="outline demo"><svg><use href="#play"/></svg>Explore demo</button>
       <button class="outline resumeBtn" id="resume" hidden></button>
     </div>
-    <button class="link" data-open="guide">How do I get my Timeline? <span>↗</span></button>
+    <button class="link" data-open="guide">Where do I find my Timeline? <span>↗</span></button>
   </div>
   <div class="wrap transport">
-    <div class="readout"><span id="heroDate"></span><strong id="mileage"></strong></div>
     <div class="player">
       <button id="flight" aria-label="Pause journey"><svg><use href="#pause"/></svg></button>
-      <span class="caption">The Alps <small>Demo trip</small></span>
+      <span class="caption">The Alps <small>Demo route</small></span>
       <div class="rail"><input type="range" id="scrub" min="0" max="1000" value="500" aria-label="Explore the year">
         <div class="ticks"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
       </div>
+      <div class="readout"><span id="heroDate"></span><strong id="mileage"></strong></div>
       <button class="expand demo" aria-label="Open demo in editor"><svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg></button>
     </div>
     <div class="credit">EOxCloudless · cloudless.eox.at by EOX IT Services GmbH · Modified Copernicus Sentinel data 2025 · CC BY-NC-SA 4.0</div>
@@ -73,46 +73,37 @@
 </section>
 
 <section id="strip" class="wrap">
-  <span><svg><use href="#lock"/></svg> 100% in-browser rendering · Zero server uploads.</span>
-  <span>Curate cities &amp; sub-places <b>·</b> PDF &amp; PNG analytics <b>·</b> 1080p video</span>
+  <span><svg><use href="#lock"/></svg> Your Timeline file stays on your device.</span>
+  <button class="link" data-open="guide">Export from Android or iPhone <span>↗</span></button>
 </section>
 
 <section id="editor" class="wrap" hidden>
-  <div class="editorHead">
-    <button id="back">← Start over</button>
-    <div class="stepPills" role="tablist" aria-label="Workflow steps">
-      <button type="button" id="tabCurate" role="tab" aria-selected="true"><span>1</span> Curate &amp; Analyze</button>
-      <button type="button" id="tabStudio" role="tab" aria-selected="false"><span>2</span> Film Studio</button>
-    </div>
+  <div class="windowBar">
     <div class="headRight">
-      <span class="eyebrow" id="source"></span>
+      <button id="back" aria-label="Back to home">← Home</button>
+      <span id="source"></span>
       <button class="import">Change file</button>
     </div>
-  </div>
-
-  <!-- Shared Time Window Bar across Step 1 & Step 2 -->
-  <div class="windowBar">
     <div class="windowFilters">
-      <label class="inlineField"><span>When</span><select id="period"></select></label>
+      <label class="inlineField"><span>Dates</span><select id="period"></select></label>
       <label class="inlineField" id="monthBox" hidden><span>Month</span><select id="month"></select></label>
       <div class="inlineDates" id="custom" hidden>
         <label class="inlineField"><span>From</span><input id="from" type="date"></label>
         <label class="inlineField"><span>To</span><input id="to" type="date"></label>
       </div>
-      <span id="rangeHint" class="windowSpan"></span>
     </div>
     <div class="windowActions">
-      <button type="button" id="toStudio" class="primary smallCta">Finalize &amp; Open Film Studio <svg><use href="#arrow"/></svg></button>
-      <button type="button" id="toCurate" class="outline smallCta" hidden>← Back to Timeline &amp; Analytics</button>
+      <button type="button" id="toStudio" class="primary smallCta">Open film studio <svg><use href="#arrow"/></svg></button>
+      <button type="button" id="toCurate" class="outline smallCta" hidden>← Edit journey</button>
     </div>
   </div>
 
-  <!-- STEP 1: Vertical Hierarchical Timeline Curation + Interactive Travel Analytics Dashboard -->
+  <!-- STEP 1: Vertical Hierarchical Timeline Curation + Interactive Trip overview -->
   <div id="stepCurate" class="curateGrid">
     <aside class="timelinePanel">
       <div class="panelHead">
         <div>
-          <h2>Journey Timeline</h2>
+          <h2>Your journey</h2>
           <p class="note" id="curateSummary">Tick or untick cities, sub-places or dates.</p>
         </div>
         <button type="button" id="resetSelection" class="textAccent" hidden>Select all</button>
@@ -120,10 +111,10 @@
 
       <div class="treeControls">
         <div class="viewSwitch" role="group" aria-label="Group timeline by">
-          <button type="button" id="groupMonth" aria-pressed="true">Month &amp; Date</button>
-          <button type="button" id="groupPlace" aria-pressed="false">City &amp; Sub-places</button>
+          <button type="button" id="groupMonth" aria-pressed="true">By date</button>
+          <button type="button" id="groupPlace" aria-pressed="false">By place</button>
         </div>
-        <input type="search" id="placeSearch" placeholder="Filter city, sub-place or date…" aria-label="Filter places or dates">
+        <input type="search" id="placeSearch" placeholder="Search places or dates" aria-label="Filter places or dates">
       </div>
 
       <div id="verticalTree" class="vTree" role="region" aria-label="Selectable journey hierarchy"></div>
@@ -132,64 +123,64 @@
     <div class="analyticsPanel">
       <div class="dashHead">
         <div>
-          <h2>Travel Analytics Dashboard</h2>
+          <h2>Trip overview</h2>
           <p class="note" id="dashSpan">Live insights from your ticked places and dates.</p>
         </div>
         <div class="dashExports">
-          <button type="button" id="downloadPdf" class="outline small"><svg><use href="#filePdf"/></svg><span>Download PDF</span></button>
-          <button type="button" id="downloadPng" class="outline small"><svg><use href="#imageIcon"/></svg><span>Download PNG</span></button>
+          <button type="button" id="downloadPdf" aria-label="Download PDF report" class="outline small"><svg><use href="#filePdf"/></svg><span>PDF</span></button>
+          <button type="button" id="downloadPng" aria-label="Download PNG report" class="outline small"><svg><use href="#imageIcon"/></svg><span>PNG</span></button>
         </div>
       </div>
 
       <div id="analyticsBody">
-      <div class="dashCard mapPreviewCard">
-        <div class="cardTopRow">
-          <strong>Curated Route Footprint</strong>
-          <span class="cardLegend">Coloured by month · Unticked stops dimmed</span>
+        <div class="dashCard mapPreviewCard">
+          <div class="cardTopRow">
+            <strong>Route</strong>
+            <span class="cardLegend"><span id="mapLegend">Route by month</span></span>
+          </div>
+          <canvas id="analyticsMap" aria-label="2D overview of included and excluded travel stops"></canvas>
         </div>
-        <canvas id="analyticsMap" aria-label="2D overview of included and excluded travel stops"></canvas>
-      </div>
 
-      <div id="kpiGrid" class="kpiBento"></div>
+        <div id="kpiGrid" class="tripMetrics"></div>
 
-      <div class="dashCard">
-        <div class="cardTopRow">
-          <strong>Monthly Distance Profile</strong>
-          <span class="cardLegend" id="monthlyLegend">Kilometres per month</span>
-        </div>
-        <div id="monthlyChart" class="barChartWrap"></div>
-      </div>
-
-      <div class="dashCard">
-        <div class="cardTopRow">
-          <strong id="heatmapTitle">Daily Activity Heatmap</strong>
-          <span class="heatLegend">Less <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
-        </div>
-        <div id="heatmapChart" class="heatmapWrap"></div>
-      </div>
-
-      <div class="dashSplit">
         <div class="dashCard">
           <div class="cardTopRow">
-            <strong>Top Regions &amp; Sub-places</strong>
-            <span class="cardLegend">By recorded days</span>
+            <strong>Distance by month</strong>
+            <span class="cardLegend" id="monthlyLegend">Kilometres per month</span>
           </div>
-          <div id="topHubsChart" class="hubsList"></div>
+          <div id="monthlyChart" class="barChartWrap"></div>
         </div>
 
         <div class="dashCard">
           <div class="cardTopRow">
-            <strong>Transport &amp; 24h Rhythm</strong>
-            <span class="cardLegend">Speed profile &amp; local hour</span>
+            <strong id="heatmapTitle">Daily movement</strong>
+            <span class="heatLegend">Less <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
           </div>
-          <div id="rhythmChart" class="rhythmWrap"></div>
+          <div id="heatmapChart" class="heatmapWrap"></div>
         </div>
-      </div>
+
+        <div class="dashSplit">
+          <div class="dashCard">
+            <div class="cardTopRow">
+              <strong>Most visited places</strong>
+              <span class="cardLegend">By recorded days</span>
+            </div>
+            <div id="topHubsChart" class="hubsList"></div>
+          </div>
+
+          <div class="dashCard">
+            <div class="cardTopRow">
+              <strong>Travel patterns</strong>
+              <span class="cardLegend">Estimated from speed</span>
+            </div>
+            <div id="rhythmChart" class="rhythmWrap"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- STEP 2: Film Studio + Expandable Curated Stops & Dates Drawer -->
+  <!-- STEP 2: Film studio + Expandable Curated Stops & Dates Drawer -->
   <div id="stepStudio" class="workspace" hidden>
     <div class="monitor">
       <div id="screen">
@@ -205,16 +196,16 @@
         <output id="elapsed"></output>
       </div>
       <div class="tools">
-        <button id="restart">↤ From start</button>
+        <button id="restart">Replay</button>
         <span id="resolution"></span>
-        <button id="clip" class="outline"><svg><use href="#play"/></svg>Preview 5s in HD</button>
+        <button id="clip" class="outline"><svg><use href="#play"/></svg>Preview 5s clip</button>
       </div>
-      <div id="stats" class="statsBento"></div>
+      <div id="stats" class="filmMetrics"></div>
       <p class="note" id="detail"></p>
     </div>
 
     <div class="controls">
-      <h2>Film Studio</h2>
+      <h2>Film studio</h2>
       <div class="fields">
         <label>Format<select id="format"><option value="wide">16:9 · Wide</option><option value="tall">9:16 · Vertical</option></select></label>
         <label>Length<select id="duration"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="90">90 seconds</option><option value="180" selected>3 minutes</option></select></label>
@@ -223,8 +214,8 @@
       <p id="spec" class="note"></p>
 
       <details id="studioStopsDrawer">
-        <summary>Curated places &amp; dates <small id="drawerCount">All included</small></summary>
-        <p class="note">Expand any city or month below to tick or untick stops right before rendering, or <button type="button" id="openFullAnalytics" class="inlineAction">open full Analytics &amp; PDF ↗</button></p>
+        <summary>Stops <small id="drawerCount">All included</small></summary>
+        <p class="note">Choose stops below or <button type="button" id="openFullAnalytics" class="inlineAction">edit your journey ↗</button></p>
         <div id="studioTree" class="vTree compactTree"></div>
       </details>
 
@@ -282,24 +273,12 @@
     </form>
   </div>
 
-  <div class="footerAboutRow">
-    <div class="footerBio">
-      <span class="footerTitle"><img src="icon.svg" width="22" height="22" alt=""><strong>Roamframe</strong></span>
-      <p>Open-source, privacy-first travel film &amp; analytics studio. Curate stops, export PDF/PNG dashboards and render 1080p travel films directly on your device — no account, no cloud upload.</p>
-    </div>
-    <div class="footerLinks">
-      <button data-open="instructions">How it works</button>
-      <button data-open="guide">Get your Timeline</button>
-      <button data-open="terms">Terms &amp; credits</button>
-      <button data-open="privacy">Privacy</button>
-      <a href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub ↗</a>
-    </div>
-  </div>
-
   <div class="fineprint">
-    <span class="madeWith">Made with <b class="heart" aria-label="love">♥</b> by <a href="https://github.com/sharp119" target="_blank" rel="noopener noreferrer">Aditya Paswan (@sharp119)</a></span>
-    <a class="footerLink" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>Star on GitHub</a>
-    <a class="footerLink" href="https://sharpinspace.me/" target="_blank" rel="noopener noreferrer">sharpinspace.me ↗</a>
+    <span class="madeWith">Roamframe by <a href="https://sharpinspace.me/" target="_blank" rel="noopener noreferrer">Aditya Paswan</a></span>
+    <button data-open="guide">Get your Timeline</button>
+    <button data-open="terms">Terms &amp; credits</button>
+    <button data-open="privacy">Privacy</button>
+    <a class="footerLink" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub</a>
   </div>
 </footer>
 
@@ -310,10 +289,10 @@
   <h2>How it works</h2>
   <ol>
     <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
-    <li><strong>Curate &amp; explore stats.</strong> View your grouped cities, sub-places and dates on a vertical timeline, untick any stops you want hidden, and download a PDF or PNG analytics report.</li>
-    <li><strong>Render &amp; share your film.</strong> Open Film Studio, pick 16:9 or 9:16 and a soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
+    <li><strong>Choose a route.</strong> Select dates and places. You can also save a trip report as a PDF or PNG.</li>
+    <li><strong>Render &amp; share your film.</strong> Open Film studio, pick 16:9 or 9:16 and a soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
   </ol>
-  <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
+  <div class="actions"><button class="primary import">Import timeline</button><button class="outline demo">Explore demo</button></div>
 </dialog>
 
 <dialog id="guide">
@@ -337,10 +316,10 @@
   <ol id="desktop" class="steps">
     <li><strong>Start on your phone</strong><span>Choose Android or iPhone above for the steps on the phone that recorded your trips.</span></li>
     <li><strong>Move the file to your computer</strong><span>Use a cable or AirDrop to transfer your saved file privately.</span></li>
-    <li><strong>Import your Timeline</strong><span>Choose Import Timeline. Drop Timeline.json, location-history.json, or a Takeout .zip archive.</span></li>
+    <li><strong>Import your Timeline</strong><span>Choose Import timeline. Drop Timeline.json, location-history.json, or a Takeout .zip archive.</span></li>
   </ol>
   <details><summary>Missing the export or some trips?</summary><p>Update Google Maps and check Your Timeline on the original phone and account. Menu names vary by version. If Timeline was off, or visits were deleted, past trips may be unavailable. You can still try the demo.</p></details>
-  <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
+  <div class="actions"><button class="primary import">Import timeline</button><button class="outline demo">Explore demo</button></div>
 </dialog>
 
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
@@ -383,7 +362,6 @@
         <video playsinline controls loop id="movie"></video>
         <div class="cinemaBottom">
           <span class="cinemaMetrics" id="cardMetrics"></span>
-          <span class="cinemaTags">#Roamframe · #YearInMotion</span>
         </div>
       </div>
 
@@ -397,21 +375,21 @@
         <div class="sharePrimaryActions">
           <a class="primary" id="download"><svg><use href="#downloadIcon"/></svg><span>Download video</span></a>
           <div class="shareSecondaryRow">
-            <button type="button" class="outline" id="posterBtn" hidden><svg><use href="#imageIcon"/></svg><span>Save Poster PNG</span></button>
-            <button type="button" class="outline" id="share" hidden><svg><use href="#shareIcon"/></svg><span>Share File…</span></button>
+            <button type="button" class="outline" id="posterBtn" hidden><svg><use href="#imageIcon"/></svg><span>Save poster</span></button>
+            <button type="button" class="outline" id="share" hidden><svg><use href="#shareIcon"/></svg><span>Share file…</span></button>
           </div>
         </div>
 
         <div class="captionBox">
           <div class="captionHead">
-            <span>Caption &amp; tags</span>
+            <span>Caption</span>
             <button type="button" id="copyCaption" class="copyBtn"><svg><use href="#copyIcon"/></svg><span>Copy caption</span></button>
           </div>
-          <textarea id="shareText" rows="3" aria-label="Share caption with hashtags"></textarea>
+          <textarea id="shareText" rows="3" aria-label="Share caption"></textarea>
         </div>
 
         <div class="socialBlock">
-          <span class="socialLabel">Share on platforms <small>(attach your downloaded video)</small></span>
+          <span class="socialLabel">Post caption <small>(attach your downloaded video)</small></span>
           <div class="socialGrid">
             <a id="shareX" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on X"><svg><use href="#xLogo"/></svg><span>X / Post</span></a>
             <a id="shareWa" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp"><svg><use href="#whatsapp"/></svg><span>WhatsApp</span></a>

@@ -75,9 +75,14 @@ class Map:
         self.vintage = "2024–25" if self.patches else "2025"
         self.cache.mkdir(exist_ok=True, parents=True)
         # Plan all requests before encoding. Lower detail smoothly for larger areas.
-        if self.mode == "satellite":
+        self.live = self.mode == "satellite" and getattr(config, "preview", False)
+        self.limit = config.tile_limit
+        if self.live:
+            self.pool = ThreadPoolExecutor(3)
+        elif self.mode == "satellite":
             keys = set()
-            for center, width in zip(plan.cam, plan.width):
+            window = getattr(config, "window", slice(None))
+            for center, width in zip(plan.cam[window], plan.width[window]):
                 c = self.adjust(center, width)
                 for z, _ in self.levels(width):
                     keys.update(
@@ -139,7 +144,7 @@ class Map:
                     continue
                 if res.ok and decode(res.content) is not None:
                     target = self.file(key)
-                    part = target.with_suffix(".part")
+                    part = target.with_suffix(f".{id(self)}.part")
                     part.write_bytes(res.content)
                     part.replace(target)
                     return True
@@ -199,6 +204,16 @@ class Map:
                 for y in np.arange(y0, h, spacing):
                     c.drawLine(0, y, w, y, pen)
             return
+        if self.live:
+            pending = [(z, x % (1 << z), y) for z, _ in self.levels(width)
+                       for _, x, y in tiles(center, width, self.aspect, z)]
+            pending = [key for key in pending if not self.file(key).is_file() and key not in self.missing]
+            if len(pending) > self.limit:
+                raise ValueError("Tile limit reached")
+            self.limit -= len(pending)
+            for key, ok in zip(pending, self.pool.map(self.fetch, pending)):
+                if not ok:
+                    self.missing.add(key)
         for z, alpha in self.levels(width):
             n = 1 << z
             side = WORLD / n * w / width

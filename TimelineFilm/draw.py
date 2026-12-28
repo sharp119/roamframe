@@ -93,7 +93,7 @@ def grad(y1, y2, vals):
 
 
 def setup(config, route, plan, places):
-    global t, tx, k, path, cam, width, z, chap, W, H, F, c, arr, surface, layers, pv, months, days, chapteridx, calendarstart, history, allxy, fulltick, loc, year, title, period
+    global dates, t, tx, k, path, cam, width, z, chap, W, H, F, c, arr, surface, layers, pv, months, days, chapteridx, calendarstart, history, allxy, fulltick, loc, year, title, period
     pv = config.portrait
     loc = places
     W, H = (1080, 1920) if pv else (1920, 1080)
@@ -119,10 +119,11 @@ def setup(config, route, plan, places):
     chap = chapters(plan, loc, F)
     chapteridx = np.array([j for j, n in chap])
     date = lambda seconds: route.base + timedelta(seconds=float(seconds))
-    months = np.array([date(x).month - 1 for x in tx])
+    dates = [date(x) for x in tx]
+    months = np.array([d.month - 1 for d in dates])
     days = [date(x).strftime("%d %b %Y").upper() for x in tx]
     period = (
-        date(tx[0]).strftime("%d %b") + "  –  " + date(tx[-1]).strftime("%d %b %Y")
+        date(tx[0]).strftime("%d %b %Y" if dates[0].year != dates[-1].year else "%d %b") + "  –  " + date(tx[-1]).strftime("%d %b %Y")
     ).upper()
     calendarstart = [datetime(year, m, 1) for m in range(1, 13)]
     fulltick = plan.fulltick
@@ -270,6 +271,9 @@ def labels(i, sc, ctr, tip):
             x -= tw * 0.23
         if name == "Siliguri" and z[i] > 0.1:
             x -= z[i] * tw * 0.24
+        # If the marker covers the label, try the other side before fading it out.
+        if abs(x-tip[0]) < tw/2+34 and abs(yy-fs*.34-tip[1]) < fs*.42+36:
+            yy = y+fs+40 if y >= tip[1] else y-50
         a = ease((min(x - tw / 2, W - x - tw / 2) - 12) / 65) * ease(
             (min(yy - (410 if pv else 135), (H - 475 if pv else H - 246) - yy)) / 62
         )
@@ -299,6 +303,8 @@ def labels(i, sc, ctr, tip):
             )
         if a < 0.02:
             continue
+        if len(used) >= 12:
+            break
         used.append((x, yy, tw, fs))
         text(name, x, yy, fs, 0, a * (1 - rank * 0.068), 0.5, white, 5)
 
@@ -321,9 +327,8 @@ def rose(x, y, r, col):
 
 def ruler(i, y, marg):
     m = months[i]
-    frac = (
-        tx[i] / 86400 - (calendarstart[m] - calendarstart[0]).days
-    ) / calendar.monthrange(year, m + 1)[1]
+    day = dates[i]
+    frac = (day.day - 1 + (day.hour + day.minute/60)/24) / calendar.monthrange(day.year, m + 1)[1]
 
     gap = 7
     dx = (W - 2 * marg + gap) / 12
@@ -361,7 +366,7 @@ def hud(i, col):
     rose(margin + 26, top - 12, 27, col)
     text(title, margin + 72, top, 33 if pv else 30, 2, 1, 0, white, 0, 5)
     text(
-        str(year),
+        str(dates[i].year),
         margin + 94 + font(2, 33 if pv else 30).measureText(title) + 5 * len(title),
         top,
         33 if pv else 30,

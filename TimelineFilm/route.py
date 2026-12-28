@@ -41,10 +41,10 @@ def location(string):
     return project(lat, lon)
 
 
-def read_export(file, year, offset):
+def read_export(file, year, offset, last_year=None):
     zone = timezone(timedelta(minutes=offset))
     base = datetime(year, 1, 1, tzinfo=zone)
-    limit = (datetime(year + 1, 1, 1, tzinfo=zone) - base).total_seconds()
+    limit = (datetime((last_year or year) + 1, 1, 1, tzinfo=zone) - base).total_seconds()
 
     def sec(value):
         d = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -100,10 +100,7 @@ def read_export(file, year, offset):
         )
     times = np.array(sorted(points))
     path = np.array([points[t] for t in times])
-    if np.ptp(path[:, 0]) > WORLD / 2:
-        raise ValueError(
-            "This version supports regional routes without an antimeridian crossing."
-        )
+    path[:, 0] = np.unwrap(path[:, 0], period=WORLD)
     return SimpleNamespace(
         base=base,
         times=times,
@@ -335,3 +332,56 @@ def chapters(plan, loc, fps):
         if name == "On the move" and a != b:
             out[j] = (frame, f"{short.get(a, a)} to {short.get(b, b)}")
     return out
+
+
+def journey_places(route, directory):
+    """Use only cities close to this route. Keep the curated anchors and avoid label floods."""
+    from scipy.spatial import cKDTree
+
+    directory = Path(directory)
+    known = places(directory / "world.csv")
+    cities = known + places(directory / "cities.csv")
+    xy = np.array([p for _, p, _ in cities])
+    xy[:, 0] %= WORLD
+    xy[:, 1] += WORLD
+    # Periodic east/west distance also covers a path crossing the international date line.
+    tree = cKDTree(xy, boxsize=[WORLD, 0])
+    step = max(1, len(route.pt) // 15000)
+    points = np.vstack((route.pt[::step], route.pt[-1]))
+    query = points + [0, WORLD]
+    query[:, 0] %= WORLD
+    distances, ids = tree.query(query, k=4)
+    distances /= np.cosh(points[:, 1:2] / R)
+    scores = {}
+    for row, (indices, ranges) in enumerate(zip(ids, distances)):
+        for j, (idx, distance) in enumerate(zip(indices, ranges)):
+            if distance > 35:
+                continue
+            shift = round((points[row, 0] - cities[idx][1][0]) / WORLD)
+            key = (idx, shift)
+            # A nearby stop matters even if its town has a small population.
+            scores[key] = scores.get(key, 0) + (5 if j == 0 else 1) / (1 + distance)
+    result = []
+    # Include isolated destinations even if a home city dominates the sample count.
+    for row in np.linspace(0, len(points)-1, min(len(points), 40), dtype=int):
+        if distances[row, 0] < 22:
+            idx = ids[row, 0]
+            key = (idx, round((points[row, 0] - cities[idx][1][0]) / WORLD))
+            scores[key] += 100
+    for idx, shift in sorted(scores, key=scores.get, reverse=True):
+        name, point, rank = cities[idx]
+        point = point + [shift * WORLD, 0]
+        if any(name.lower() == n.lower() and np.linalg.norm(point-p) < 20 for n,p,_ in result):
+            continue
+        result.append((name, point, min(rank, 2)))
+        if len(result) >= 85:
+            break
+    # Keep large surrounding cities for visual context, independently of the nearest stops.
+    seen = {name for name, _, _ in result}
+    lo, hi = route.pt.min(axis=0)-220, route.pt.max(axis=0)+220
+    for name, point, rank in known:
+        if name not in seen and rank < 3 and np.all(point >= lo) and np.all(point <= hi):
+            result.append((name, point, rank))
+            if len(result) >= 120:
+                break
+    return result

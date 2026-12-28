@@ -28,3 +28,16 @@ class Demo(unittest.TestCase):
         for z, x, y in keys:
             file = HERE / 'demo-map' / f'{z}-{x}-{y}.jpg'
             self.assertIsNotNone(decode(file.read_bytes()), file.name)
+
+    def test_distant_stops_have_offline_names(self):
+        from route import journey_places, project
+        from types import SimpleNamespace
+        track = SimpleNamespace(pt=np.array([project(37.2707, -79.9414), project(46.87, -113.99)]))
+        names = {row[0] for row in journey_places(track, HERE)}
+        self.assertTrue({"Roanoke", "Missoula"} <= names)
+
+    def test_clip_uses_full_plan_indices(self):
+        from timeline import frame_range
+        self.assertEqual(frame_range(5400, 30, 765), (765, 915))
+        self.assertEqual(frame_range(5400, 60, 5350), (5100, 5400))
+        self.assertEqual(frame_range(5400, 60, None), (0, 5400))

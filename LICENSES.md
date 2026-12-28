@@ -11,3 +11,7 @@
 | Tooling | Node.js built-ins including SQLite. No third-party npm packages are shipped. Python dependencies are listed in TimelineFilm/requirements.txt. |
 
 The Alps mosaic, fictional demo tiles and satellite films use [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH, containing modified Copernicus Sentinel data 2025. The mosaic is stitched and resized. Films grade the imagery and overlay the route, place labels and graphics. Adaptations use [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Keep attribution on exports. See [EOX Maps](https://maps.eox.at/) before use. These assets are separate from the MIT code license.
+
+## Offline cities
+
+[GeoNames cities5000](https://download.geonames.org/export/dump/) © GeoNames contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled cities.csv selects populated places, shortens records to names and coordinates and assigns display ranks. Download cities5000.zip and run `python TimelineFilm/build_places.py path/to/cities5000.zip` to update it. Map labels are approximate and may omit small settlements. Keep this attribution with the data.

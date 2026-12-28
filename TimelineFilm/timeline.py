@@ -5,13 +5,17 @@ from pathlib import Path
 import sys, os, tempfile, subprocess, shutil
 import numpy as np
 import draw
-from route import read_export, prepare, plan, places
+from route import read_export, prepare, plan, places, journey_places
 from background import CREDIT
 
 
 def arguments():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path, help="Google Maps device export in JSON format")
+    p.add_argument("--auto-places", action="store_true")
+    p.add_argument("--last-year", type=int)
+    p.add_argument("--preview", action="store_true", help="Read preview frame requests from stdin")
+    p.add_argument("--clip-frame", type=int, help="Export five seconds from this full-plan frame")
     p.add_argument("--year", type=int, default=2026)
     p.add_argument(
         "--offset", type=int, default=330, help="UTC offset in minutes (+330 for India)"
@@ -86,6 +90,8 @@ def ffmpeg():
 
 def encode(config, route, frames, labels):
     config.out.mkdir(parents=True, exist_ok=True)
+    start, stop = frame_range(len(frames.t), config.fps, config.clip_frame)
+    config.window = slice(start, stop)
     target = (
         config.out
         / f"Timeline_{config.year}_{'Vertical' if config.portrait else 'Widescreen'}{('_Music' if config.music else '')}.mp4"
@@ -159,7 +165,7 @@ def encode(config, route, frames, labels):
         "-movflags",
         "+faststart",
         "-t",
-        str(config.seconds),
+        str((stop - start) / fps),
     ]
     if config.map != "grid":
         args += [
@@ -171,8 +177,8 @@ def encode(config, route, frames, labels):
         work = Path(tmp) / "render.mp4"
         proc = subprocess.Popen(args + [str(work)], stdin=subprocess.PIPE)
         try:
-            n = len(frames.t)
-            for i in range(n):
+            n = stop-start
+            for j, i in enumerate(range(start, stop)):
                 pixels = draw.render(i)
                 x, y = np.rint(
                     (
@@ -184,8 +190,8 @@ def encode(config, route, frames, labels):
                 if not (0 < x < w and 0 < y < h and np.min(pixels[y, x, :3]) > 245):
                     raise RuntimeError(f"Marker check failed at frame {i}")
                 proc.stdin.write(pixels)
-                if (i + 1) % max(1, n // 10) == 0:
-                    print(f"{100*(i+1)/n:.0f}%", flush=True)
+                if (j + 1) % max(1, n // 10) == 0:
+                    print(f"{100*(j+1)/n:.0f}%", flush=True)
             proc.stdin.close()
             if proc.wait() != 0:
                 raise RuntimeError("FFmpeg could not finish the video.")
@@ -199,9 +205,39 @@ def encode(config, route, frames, labels):
     print("Saved", target.resolve())
 
 
+def frame_range(total, fps, clip_frame):
+    if clip_frame is None:
+        return 0, total
+    length = min(5 * fps, total)
+    start = max(0, min(clip_frame, total - length))
+    return start, start + length
+
+
+def preview(config, route, frames, labels):
+    """Keep one plan in memory. Only the transport size changes during playback."""
+    import base64
+    import cv2
+
+    draw.setup(config, route, frames, labels)
+    for line in sys.stdin:
+        index, size = map(int, line.split())
+        i = max(0, min(index, len(frames.t)-1))
+        try:
+            pixels = draw.render(i)
+            if size < 1080:
+                dims = (size, round(size*16/9)) if config.portrait else (round(size*16/9), size)
+                pixels = cv2.resize(pixels, dims, interpolation=cv2.INTER_AREA)
+            ok, jpg = cv2.imencode(".jpg", pixels, [cv2.IMWRITE_JPEG_QUALITY, 96 if size == 1080 else 83])
+            if not ok:
+                raise ValueError()
+            print("frame " + base64.b64encode(jpg).decode("ascii"), flush=True)
+        except (OSError, ValueError):
+            print("unavailable", flush=True)
+
+
 def main():
     config = arguments()
-    data = read_export(config.input, config.year, config.offset)
+    data = read_export(config.input, config.year, config.offset, config.last_year)
     route = prepare(data, not config.no_filter)
     print(
         f"{config.year}: {data.days} recorded days, {data.count:,} raw path points, {len(data.legs):,} activities."
@@ -224,7 +260,7 @@ def main():
             print("Filtered", (route.base + timedelta(seconds=float(t))).isoformat())
     if config.inspect:
         return
-    labels = places(config.places)
+    labels = journey_places(route, Path(__file__).parent) if config.auto_places else places(config.places)
     for portrait in (
         [True, False] if config.format == "both" else [config.format == "vertical"]
     ):
@@ -235,6 +271,8 @@ def main():
         frames = plan(route, portrait, cfg.seconds, cfg.fps)
         if np.min(np.diff(frames.k)) < 0:
             raise ValueError("Distance is not monotone.")
+        if cfg.preview:
+            return preview(cfg, route, frames, labels)
         encode(cfg, route, frames, labels)
 
 

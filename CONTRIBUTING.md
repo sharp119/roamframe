@@ -1,14 +1,21 @@
 # Contributing to Roamframe
 
-An idea or recommendation is a useful contribution on its own. Open an issue using the idea template, or share a short note with the maintainer while the project is local. Explain the user problem, your proposed change and one way to test it.
+Ideas, bug reports and focused pull requests are very welcome!
 
-For bugs, include browser, operating system, approximate file size and steps to reproduce with the fictional demo. Never attach a real Timeline, private map, subscriber record, audio track or removal link.
+## Suggesting an idea or reporting a bug
 
-For a patch, keep the change focused, add synthetic test coverage, run `npm test`, `.local/venv/bin/python -m unittest discover -s TimelineFilm` and `npm run build`, and try both the local site and portable file. Check a phone-sized and a desktop-sized layout. Describe any new dependencies, network requests and asset licences. Only contribute material you can share under the project licence.
+- **Ideas**: Check [ROADMAP.md](ROADMAP.md) and [IDEAS.md](IDEAS.md), then open an issue using the [Idea template](.github/ISSUE_TEMPLATE/idea.md) describing the user problem, a small experiment and how to verify it.
+- **Bugs**: Open an issue with the [Bug report template](.github/ISSUE_TEMPLATE/bug.md). Include your OS, browser, video format, duration and steps to reproduce using **Try demo**.
+- **Privacy rule**: **Never** attach a real Google Maps Timeline JSON, personal route coordinates, private video, cached map tiles, personal audio track, subscriber database or unsubscribe link to any issue, screenshot or pull request.
 
-## Ideas to explore
+## Submitting a pull request
 
-- More accurate offline city labels and better detail for short walking routes.
-- Smaller memory peaks when importing many years on mobile.
-- A reviewed, contributor-supplied music catalog with clear synchronization rights.
-- More representative fictional examples, including transit, cycling and island journeys.
+1. Set up the local environment following [README.md](README.md).
+2. Keep each pull request small and focused on one change.
+3. Add or update synthetic unit tests (fictional coordinates only) and verify both test suites pass:
+   ```sh
+   npm test
+   .local/venv/bin/python -m unittest discover -s TimelineFilm
+   ```
+4. Test the local UI (`npm start` → `http://127.0.0.1:4173`) at both desktop and mobile viewport widths using **Try demo**.
+5. Before committing, run `git status` to verify no personal exports or generated media are staged, document any new dependencies or asset licences, and update [ROADMAP.md](ROADMAP.md) or docs if user-facing behaviour changed.

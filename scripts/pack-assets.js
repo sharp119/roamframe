@@ -47,8 +47,8 @@ function parsePlacesCsv(filePath) {
 export function packAssets(outDir = join(import.meta.dirname, '..', 'public', 'assets')) {
   mkdirSync(outDir, { recursive: true })
   const root = join(import.meta.dirname, '..')
-  const world = parsePlacesCsv(join(root, 'TimelineFilm', 'world.csv'))
-  const cities = parsePlacesCsv(join(root, 'TimelineFilm', 'cities.csv'))
+  const world = parsePlacesCsv(join(root, 'data', 'world.csv'))
+  const cities = parsePlacesCsv(join(root, 'data', 'cities.csv'))
   const all = [...world, ...cities]
   const total = all.length
   const encoder = new TextEncoder()
@@ -95,8 +95,8 @@ export function packAssets(outDir = join(import.meta.dirname, '..', 'public', 'a
   const placesOut = join(outDir, 'places.pack')
   writeFileSync(placesOut, compressed)
 
-  // Pack demo-map/*.jpg into one indexed binary pack
-  const demoDir = join(root, 'TimelineFilm', 'demo-map')
+  // Pack data/demo-map/*.jpg into one indexed binary pack
+  const demoDir = join(root, 'data', 'demo-map')
   const files = readdirSync(demoDir).filter(f => f.endsWith('.jpg')).sort()
   const entries = files.map(name => {
     const [z, x, y] = name.slice(0, -4).split('-').map(Number)

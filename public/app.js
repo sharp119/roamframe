@@ -5,6 +5,14 @@ import { prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engi
 import { unpackDemoTiles, createTileAtlas, clearTileCache } from './engine-tiles.js'
 import { createFilmRenderer } from './engine-draw.js'
 import { exportClientMovie } from './engine-mp4.js'
+import {
+  loadSavedRenders,
+  saveRenderedFilm,
+  deleteSavedRender,
+  clearAllSavedRenders,
+  formatBytes,
+  formatRemainingTtl
+} from './renders.js'
 
 const $ = id => document.getElementById(id)
 const all = selector => document.querySelectorAll(selector)
@@ -22,6 +30,8 @@ let data, playing = false, position = 0, lastFrame, playStart, source, worker, a
 let audioContext, audioBuffer, tracks = [], decoding = 0
 let gazetteerPromise, demoTilesPromise, atlas, renderer, engineRoute, engineFrames
 let frameCount = 0, fps = 30, previewReady = false, titleTimer, redrawQueued = false
+let savedSession = null
+let shelfUrls = []
 
 const setIcon = (id, active, name) => {
   $(id).querySelector('use').setAttribute('href', active ? '#pause' : '#play')
@@ -61,6 +71,143 @@ ready.then(([, demo]) => {
   hero = createHero($('earth'), alps, buildRoute(parseTimeline(demo).points))
   hero(travel)
 }).catch(() => errorBox('Could not load the landing map. Reload the page and try again.'))
+
+function revokeShelfUrls() {
+  for (const u of shelfUrls) URL.revokeObjectURL(u)
+  shelfUrls = []
+}
+
+function openMovieDialog(blob, name, heading, subtitle) {
+  status(heading, subtitle)
+  if (downloadURL) URL.revokeObjectURL(downloadURL)
+  downloadURL = URL.createObjectURL(blob)
+  $('movie').src = downloadURL; $('movie').hidden = false
+  $('download').href = downloadURL; $('download').download = name; $('download').hidden = false
+  const files = [new File([blob], name, { type: blob.type })]
+  if (navigator.canShare?.({ files })) {
+    $('share').hidden = false
+    $('share').onclick = () => navigator.share({ files }).catch(error => {
+      if (error.name !== 'AbortError') $('message').textContent = 'Sharing failed. Download the film and share it from your device.'
+    })
+  }
+}
+
+async function renderSavedShelf() {
+  const items = await loadSavedRenders()
+  revokeShelfUrls()
+  const list = $('renderList')
+  list.replaceChildren()
+  $('renders').hidden = items.length === 0
+  if (!items.length) return
+
+  const now = Date.now()
+  for (const item of items) {
+    const card = document.createElement('article')
+    card.className = 'renderCard'
+
+    const thumbBtn = document.createElement('button')
+    thumbBtn.type = 'button'
+    thumbBtn.className = 'renderThumb'
+    thumbBtn.setAttribute('aria-label', `Watch ${item.title} (${item.kind})`)
+    if (item.thumbBlob) {
+      const tUrl = URL.createObjectURL(item.thumbBlob)
+      shelfUrls.push(tUrl)
+      const img = document.createElement('img')
+      img.src = tUrl
+      img.alt = ''
+      thumbBtn.append(img)
+    }
+    const badge = document.createElement('span')
+    badge.className = 'renderBadge'
+    badge.textContent = item.kind
+    const playBadge = document.createElement('span')
+    playBadge.className = 'renderPlay'
+    playBadge.innerHTML = '<svg viewBox="0 0 24 24"><use href="#play"/></svg>'
+    thumbBtn.append(badge, playBadge)
+
+    const openSaved = () => openMovieDialog(
+      item.videoBlob,
+      item.filename,
+      `${item.title} · ${item.kind}`,
+      `${item.spec} · ${formatBytes(item.sizeBytes)} · Saved locally (${formatRemainingTtl(item.expiresAt)})`
+    )
+    thumbBtn.onclick = openSaved
+
+    const body = document.createElement('div')
+    body.className = 'renderBody'
+
+    const titleRow = document.createElement('div')
+    titleRow.className = 'renderTitle'
+    const strong = document.createElement('strong')
+    strong.textContent = item.title
+    const ttl = document.createElement('span')
+    ttl.className = 'renderMeta'
+    ttl.textContent = formatRemainingTtl(item.expiresAt, now)
+    titleRow.append(strong, ttl)
+
+    const meta = document.createElement('div')
+    meta.className = 'renderMeta'
+    meta.textContent = `${item.spec}  ·  ${formatBytes(item.sizeBytes)}`
+
+    const actions = document.createElement('div')
+    actions.className = 'renderActions'
+
+    const watchBtn = document.createElement('button')
+    watchBtn.type = 'button'
+    watchBtn.className = 'outline'
+    watchBtn.textContent = 'Watch'
+    watchBtn.onclick = openSaved
+
+    const vUrl = URL.createObjectURL(item.videoBlob)
+    shelfUrls.push(vUrl)
+    const saveLink = document.createElement('a')
+    saveLink.className = 'primary'
+    saveLink.href = vUrl
+    saveLink.download = item.filename
+    saveLink.textContent = 'Save MP4'
+
+    const delBtn = document.createElement('button')
+    delBtn.type = 'button'
+    delBtn.className = 'renderDelete'
+    delBtn.setAttribute('aria-label', `Remove ${item.title}`)
+    delBtn.textContent = '×'
+    delBtn.onclick = async () => {
+      await deleteSavedRender(item.id)
+      await renderSavedShelf()
+    }
+
+    actions.append(watchBtn, saveLink, delBtn)
+    body.append(titleRow, meta, actions)
+    card.append(thumbBtn, body)
+    list.append(card)
+  }
+}
+
+$('clearRenders').onclick = async () => {
+  await clearAllSavedRenders()
+  await renderSavedShelf()
+}
+renderSavedShelf()
+setInterval(renderSavedShelf, 5 * 60 * 1000)
+
+async function captureThumbBlob(filmRenderer, frameIdx) {
+  try {
+    const full = document.createElement('canvas')
+    filmRenderer.renderFrame(full, frameIdx)
+    const thumb = document.createElement('canvas')
+    thumb.width = 480
+    thumb.height = 270
+    const tctx = thumb.getContext('2d')
+    tctx.fillStyle = '#040c12'
+    tctx.fillRect(0, 0, 480, 270)
+    const scale = Math.max(480 / full.width, 270 / full.height)
+    const dw = full.width * scale, dh = full.height * scale
+    tctx.drawImage(full, (480 - dw) * 0.5, (270 - dh) * 0.5, dw, dh)
+    return await new Promise(resolve => thumb.toBlob(resolve, 'image/jpeg', 0.84))
+  } catch {
+    return null
+  }
+}
 
 function flight(active) {
   flightActive = active
@@ -118,19 +265,63 @@ function resetAudio() {
   audioContext?.close(); audioContext = null
 }
 
-function home() {
+function snapshotCurrentSession() {
+  if (!data) return
+  savedSession = {
+    data,
+    isDemo,
+    atlas,
+    period: $('period').value,
+    month: $('month').value,
+    from: $('from').value,
+    to: $('to').value,
+    format: $('format').value,
+    duration: $('duration').value,
+    title: $('title').value,
+    trim: $('trim').checked,
+    position
+  }
+  const btn = $('resume')
+  btn.textContent = `Resume “${savedSession.title || 'Travels'}” →`
+  btn.hidden = false
+}
+
+function leaveEditorToHome(pushHistory = true) {
+  snapshotCurrentSession()
   pause(false); resetAudio(); previewReady = false
   clearTimeout(titleTimer)
   data = renderer = engineRoute = engineFrames = null
   $('preview').hidden = true
   $('editor').hidden = true; $('landing').hidden = $('strip').hidden = false
-  $('title').value = 'Travels'
   for (const id of ['period', 'month', 'stats', 'rangeHint', 'detail', 'empty', 'cacheStatus']) $(id).replaceChildren()
-  $('from').value = $('to').value = ''
+  if (pushHistory && location.hash === '#editor') {
+    history.replaceState(null, '', location.pathname + location.search)
+  }
   hero?.(travel)
   window.scrollTo(0, 0)
 }
-$('home').onclick = $('back').onclick = home
+
+$('home').onclick = $('back').onclick = () => leaveEditorToHome(true)
+
+$('resume').onclick = async () => {
+  if (!savedSession) return
+  await loadProject(savedSession.data, savedSession.isDemo, savedSession)
+}
+
+// Intercept browser Back gesture so an open video modal or editor returns smoothly without losing work
+window.addEventListener('popstate', () => {
+  const openDialog = document.querySelector('dialog[open]')
+  if (openDialog && !aborter) {
+    openDialog.close()
+    if (!$('editor').hidden) history.pushState({ editor: true }, '', '#editor')
+    return
+  }
+  if (!$('editor').hidden) {
+    leaveEditorToHome(false)
+  } else if (location.hash === '#editor' && savedSession) {
+    loadProject(savedSession.data, savedSession.isDemo, savedSession)
+  }
+})
 
 $('clearCache').onclick = async () => {
   try {
@@ -194,10 +385,10 @@ function openFile(file) {
   }
 }
 
-async function loadProject(input, demo) {
+async function loadProject(input, demo, restore = null) {
   await ready
   document.querySelector('dialog[open]')?.close()
-  if (!demo) {
+  if (!demo && !restore) {
     const ok = await new Promise(resolve => {
       const dialog = $('permission')
       dialog.returnValue = ''
@@ -207,22 +398,39 @@ async function loadProject(input, demo) {
     })
     if (!ok) return
     atlas = createTileAtlas()
+  } else if (restore?.atlas) {
+    atlas = restore.atlas
   }
   pause(false); resetAudio(); data = input; isDemo = demo
   const india = !demo && data.points.filter(p => p.lat > 6 && p.lat < 38 && p.lon > 68 && p.lon < 98).length > data.points.length * 0.9
-  $('format').value = 'wide'; $('duration').value = demo ? '30' : '180'
-  $('trim').checked = false
-  $('editor').hidden = false; $('strip').hidden = $('landing').hidden = true
-  $('source').textContent = demo ? 'Demo trip' : 'Your Timeline'
   const months = [...new Set(data.points.map(p => p.day.slice(0, 7)))].sort().reverse()
   const years = [...new Set(months.map(m => m.slice(0, 4)))]
   $('month').replaceChildren(...months.map(m => new Option(m, m)))
   $('period').replaceChildren(...years.map(y => new Option(y, y)), new Option('Specific month', 'month'), new Option('Custom dates', 'custom'), new Option('All history', 'all'))
   const days = data.points.reduce(([a, b], p) => [p.day < a ? p.day : a, p.day > b ? p.day : b], ['9999-12-31', ''])
   $('rangeHint').textContent = days.join('  –  ')
-  $('from').value = days[0]; $('to').value = days[1]
-  $('title').value = demo ? 'Alps' : india ? 'India' : 'Travels'
-  await refreshRoute()
+
+  if (restore) {
+    $('period').value = restore.period
+    $('month').value = restore.month
+    $('from').value = restore.from
+    $('to').value = restore.to
+    $('format').value = restore.format
+    $('duration').value = restore.duration
+    $('title').value = restore.title
+    $('trim').checked = restore.trim
+  } else {
+    $('format').value = 'wide'
+    $('duration').value = demo ? '30' : '180'
+    $('trim').checked = false
+    $('from').value = days[0]; $('to').value = days[1]
+    $('title').value = demo ? 'Alps' : india ? 'India' : 'Travels'
+  }
+
+  $('editor').hidden = false; $('strip').hidden = $('landing').hidden = true
+  $('source').textContent = demo ? 'Demo trip' : 'Your Timeline'
+  if (location.hash !== '#editor') history.pushState({ editor: true }, '', '#editor')
+  await refreshRoute(restore?.position ?? null)
   window.scrollTo(0, 0)
 }
 
@@ -235,7 +443,7 @@ function scheduleRedraw() {
   })
 }
 
-async function refreshRoute() {
+async function refreshRoute(initialFrame = null) {
   pause(false); previewReady = false
   clearTimeout(titleTimer)
   const period = $('period').value
@@ -254,7 +462,7 @@ async function refreshRoute() {
       samples = trimEnds(samples)
       if (samples.length < 2) throw new Error('Too little movement remains after hiding the ends. Extend the dates or turn off trimming.')
     }
-    buildRoute(samples) // Validate movement
+    buildRoute(samples)
     const opt = settings()
     if (!/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,11}$/.test(opt.title)) throw new Error('Enter a short title with 1–12 Latin letters or digits.')
 
@@ -279,7 +487,7 @@ async function refreshRoute() {
 
     frameCount = renderer.totalFrames
     $('seek').max = frameCount - 1
-    position = Math.round((frameCount - 1) * 0.36)
+    position = initialFrame !== null ? Math.min(frameCount - 1, Math.max(0, initialFrame)) : Math.round((frameCount - 1) * 0.36)
     $('preview').className = opt.format
     $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + ' · ' + fps + ' fps · MP4'
     $('stats').textContent = (engineRoute.estimated ? '≈ ' : '') + engineRoute.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km  ·  ' + engineRoute.days + ' recorded day' + (engineRoute.days === 1 ? '' : 's') + '  ·  ' + samples.length.toLocaleString() + ' points'
@@ -291,6 +499,7 @@ async function refreshRoute() {
     $('preview').hidden = false
     $('resolution').textContent = '1080p · Live HD'
     previewReady = true
+    snapshotCurrentSession()
   } catch (e) {
     renderer = null
     $('spec').textContent = ''
@@ -452,16 +661,18 @@ async function exportFilm(clip) {
   const job = aborter = new AbortController()
   const opt = settings()
   const portrait = opt.format === 'tall'
+  const activeRenderer = renderer
+  const clipPos = position
   try {
     status(clip ? 'Preparing your five-second preview' : 'Rendering your film', 'Preparing satellite maps…', true)
     const blob = await exportClientMovie({
-      renderer,
+      renderer: activeRenderer,
       atlas,
       frames: engineFrames,
       portrait,
       mode: isDemo ? 'cached' : 'satellite',
       fps,
-      clipFrame: clip ? position : null,
+      clipFrame: clip ? clipPos : null,
       audioBuffer,
       options: opt,
       signal: job.signal,
@@ -473,18 +684,31 @@ async function exportFilm(clip) {
     })
     if (job.signal.aborted) return
     const ext = blob.type.includes('webm') ? 'webm' : 'mp4'
-    const name = clip ? `Roamframe-preview.${ext}` : `Roamframe.${ext}`
-    status(clip ? 'Full HD preview' : 'Your film is ready', clip ? 'Five seconds at export quality, rendered on your device.' : 'Check the video for sensitive places before sharing.')
-    downloadURL = URL.createObjectURL(blob)
-    $('movie').src = downloadURL; $('movie').hidden = false
-    $('download').href = downloadURL; $('download').download = name; $('download').hidden = false
-    const files = [new File([blob], name, { type: blob.type })]
-    if (navigator.canShare?.({ files })) {
-      $('share').hidden = false
-      $('share').onclick = () => navigator.share({ files }).catch(error => {
-        if (error.name !== 'AbortError') $('message').textContent = 'Sharing failed. Download the film and share it from your device.'
-      })
-    }
+    const safeTitle = opt.title.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Roamframe'
+    const formatTag = portrait ? 'Vertical' : 'Wide'
+    const name = clip ? `${safeTitle}_${formatTag}_5s.${ext}` : `${safeTitle}_${formatTag}.${ext}`
+    const thumbFrame = clip ? Math.min(activeRenderer.totalFrames - 1, clipPos + Math.round(fps * 2.5)) : Math.round((activeRenderer.totalFrames - 1) * 0.65)
+    const thumbBlob = await captureThumbBlob(activeRenderer, thumbFrame)
+    const durationLabel = clip ? '5s' : (opt.duration >= 60 && opt.duration % 60 === 0 ? `${opt.duration / 60}m` : `${opt.duration}s`)
+
+    await saveRenderedFilm({
+      title: opt.title,
+      filename: name,
+      kind: clip ? '5s HD preview' : 'Full film',
+      spec: `${portrait ? '9:16' : '16:9'} · ${durationLabel}`,
+      thumbBlob,
+      videoBlob: blob
+    })
+    await renderSavedShelf()
+
+    openMovieDialog(
+      blob,
+      name,
+      clip ? 'Full HD preview' : 'Your film is ready',
+      clip
+        ? 'Saved to Recent renders below (auto-clears in 24h).'
+        : 'Saved to Recent renders below so pressing back never loses it. Review before sharing.'
+    )
   } catch (error) {
     if (error.name !== 'AbortError') errorBox(error.message || 'Rendering failed. Try a shorter date range.')
   } finally {

@@ -1,6 +1,5 @@
-// Zero-dependency static production bundler, comment stripper, and symbol mangler.
-// Produces a clean, source-map-free `dist/` folder ready for Vercel or any static CDN,
-// excluding Python sources, server code, tests, docs, and readable module boundaries.
+// Zero-dependency universal static production bundler, comment stripper, and symbol mangler.
+// Produces a clean, source-map-free `dist/` folder deployable to any static host or CDN.
 
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -372,7 +371,7 @@ export function buildStaticSite() {
 
   // 2. Bundle & minify main application graph
   const appJs = bundleModules(
-    ['route.js', 'hero.js', 'record.js', 'engine-plan.js', 'engine-tiles.js', 'engine-draw.js', 'engine-mp4.js', 'app.js'],
+    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-tiles.js', 'engine-draw.js', 'engine-mp4.js', 'app.js'],
     { "new Worker('worker.js', { type: 'module' })": `new Worker('${workerFile}')` }
   )
   const appFile = `a.${hashOf(appJs)}.js`

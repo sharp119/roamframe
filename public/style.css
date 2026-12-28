@@ -252,6 +252,26 @@ h1{font-size:49px}
 #clip svg{width:15px}
 .small{min-height:38px;padding:0 14px;font-size:13px;margin-top:6px}
 #spec{font:13px var(--mono);margin-bottom:18px;color:var(--accent)}
+#renders{padding:34px 0 54px;border-top:1px solid var(--line)}
+.rendersHead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.rendersHead h2{font-size:28px;margin-bottom:4px}
+.rendersHead .note{margin:0}
+.renderGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));gap:16px}
+.renderCard{background:#091720;border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.renderThumb{position:relative;aspect-ratio:16/9;background:#040c12;overflow:hidden;width:100%;padding:0;border-bottom:1px solid var(--line)}
+.renderThumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .25s}
+.renderThumb:hover img{transform:scale(1.03)}
+.renderBadge{position:absolute;left:10px;bottom:10px;background:#041017d9;border:1px solid #8ff3db4d;border-radius:100px;padding:3px 10px;font:11px var(--mono);color:var(--accent)}
+.renderPlay{position:absolute;right:10px;bottom:10px;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#041814;display:grid;place-items:center}
+.renderPlay svg{width:14px;height:14px}
+.renderBody{padding:14px 16px;display:grid;gap:10px}
+.renderTitle{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.renderTitle strong{font:650 15px Sans,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.renderMeta{font:12px var(--mono);color:var(--muted)}
+.renderActions{display:flex;align-items:center;gap:10px}
+.renderActions .primary,.renderActions .outline{min-height:36px;padding:0 14px;font-size:13px;flex:1}
+.renderDelete{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);color:var(--muted);flex:none;font-size:18px}
+.renderDelete:hover{border-color:#ff755d;color:#ff755d!important}
 @media(max-width:600px){
  #guide{padding:24px 18px}
  #guide h2{font-size:28px}

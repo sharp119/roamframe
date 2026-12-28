@@ -39,6 +39,7 @@
     <div class="actions">
       <button class="primary import"><svg><use href="#upload"/></svg>Import Timeline</button>
       <button class="outline demo"><svg><use href="#play"/></svg>Try demo</button>
+      <button class="outline" id="resume" hidden></button>
     </div>
     <button class="link" data-open="guide">How do I get my Timeline? <span>↗</span></button>
   </div>
@@ -113,6 +114,16 @@
       <p class="note" id="codec"></p>
     </div>
   </div>
+</section>
+<section id="renders" class="wrap" hidden aria-label="Recent rendered films">
+  <div class="rendersHead">
+    <div>
+      <h2>Recent renders</h2>
+      <p class="note">Saved locally in this browser so pressing back never loses your video · Auto-clears after 24 hours.</p>
+    </div>
+    <button type="button" id="clearRenders" class="outline small">Clear all</button>
+  </div>
+  <div id="renderList" class="renderGrid"></div>
 </section>
 </main>
 <footer class="wrap">

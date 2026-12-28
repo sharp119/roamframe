@@ -13,7 +13,7 @@ test('all UI references resolve and no unexpected third-party scripts are used',
     assert.ok(ids.includes(id), id)
   }
   for (const [, target] of html.matchAll(/data-open="(.*?)"/g)) assert.ok(ids.includes(target))
-  for (const file of ['index.html', 'style.css', 'app.js', 'record.js', 'worker.js', 'zip.js', 'engine-plan.js', 'engine-mp4.js']) {
+  for (const file of ['index.html', 'style.css', 'app.js', 'record.js', 'renders.js', 'worker.js', 'zip.js', 'engine-plan.js', 'engine-mp4.js']) {
     assert.doesNotMatch(read(file), /https?:\/\/(?!www.w3.org\/2000\/svg)/)
   }
 })

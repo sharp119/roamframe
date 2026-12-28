@@ -20,6 +20,16 @@ import {
 import { shadeTilePixels, unpackDemoTiles } from '../public/engine-tiles.js'
 import { muxMp4 } from '../public/engine-mp4.js'
 import { extractTimelineJsonText } from '../public/zip.js'
+import {
+  RENDER_TTL_MS,
+  MAX_SAVED_RENDERS,
+  loadSavedRenders,
+  saveRenderedFilm,
+  deleteSavedRender,
+  clearAllSavedRenders,
+  formatBytes,
+  formatRemainingTtl
+} from '../public/renders.js'
 import { buildStaticSite } from '../scripts/build.js'
 
 const ROOT = join(import.meta.dirname, '..')
@@ -52,25 +62,6 @@ test('browser TimelineFilm planner matches Python route, frame clock, camera bou
   assert.deepEqual(frameRange(5400, 30, 765), [765, 915])
   assert.deepEqual(frameRange(5400, 60, 5350), [5100, 5400])
   assert.deepEqual(frameRange(5400, 60, null), [0, 5400])
-
-  // Compare directly against Python TimelineFilm on the exact same demo.json when Python venv exists
-  const pyBin = join(ROOT, '.local', 'venv', 'bin', 'python')
-  if (existsSync(pyBin)) {
-    const pyJson = execFileSync(pyBin, [
-      '-c',
-      `import json, sys; sys.path.insert(0, 'TimelineFilm'); from route import read_export, prepare, plan; ` +
-      `r = prepare(read_export('public/demo.json', 2026, 60)); f = plan(r, False, 30, 30); ` +
-      `print(json.dumps({'km': float(r.km[-1]), 'w0': float(f.width[0]), 'wMid': float(f.width[450]), 'wEnd': float(f.width[-1]), 'cxMid': float(f.cam[450,0]), 'cyMid': float(f.cam[450,1])}))`
-    ], { cwd: ROOT, encoding: 'utf8' })
-    const py = JSON.parse(pyJson)
-    const jsFrames = planFrames(route, false, 30, 30)
-    assert.ok(Math.abs(route.totalKm - py.km) < 0.05, `km mismatch: JS=${route.totalKm} vs PY=${py.km}`)
-    assert.ok(Math.abs(jsFrames.width[0] - py.w0) < 0.5)
-    assert.ok(Math.abs(jsFrames.width[450] - py.wMid) < 0.5)
-    assert.ok(Math.abs(jsFrames.width[899] - py.wEnd) < 0.5)
-    assert.ok(Math.abs(jsFrames.camX[450] - py.cxMid) < 0.5)
-    assert.ok(Math.abs(jsFrames.camY[450] - py.cyMid) < 0.5)
-  }
 })
 
 test('packed 65k-place binary gazetteer and demo tiles unpack and select sparse distant stops', () => {
@@ -226,4 +217,35 @@ test('static Vercel build produces mangled, source-map-free dist bundle and func
   const demoBlob = new Blob([readFileSync(join(ROOT, 'public', 'demo.json'))])
   await self.onmessage({ data: demoBlob })
   assert.equal(workerOut.points.length, 2322)
+})
+
+test('recent renders vault persists videos, caps at 8 entries, and auto-clears after 24 hours', async () => {
+  await clearAllSavedRenders()
+  const t0 = 1_700_000_000_000
+  const blob = new Blob([new Uint8Array(2048)], { type: 'video/mp4' })
+
+  for (let i = 0; i < MAX_SAVED_RENDERS + 2; i++) {
+    await saveRenderedFilm({
+      title: `Trip ${i}`,
+      filename: `Trip_${i}.mp4`,
+      kind: 'Full film',
+      spec: '16:9 · 30s',
+      videoBlob: blob
+    }, t0 + i * 1000)
+  }
+
+  const active = await loadSavedRenders(t0 + 20_000)
+  assert.equal(active.length, MAX_SAVED_RENDERS)
+  assert.equal(active[0].title, 'Trip 9')
+
+  await deleteSavedRender(active[0].id)
+  assert.equal((await loadSavedRenders(t0 + 20_000)).length, MAX_SAVED_RENDERS - 1)
+
+  // Advance past 24h TTL -> auto-clears completely
+  const expired = await loadSavedRenders(t0 + RENDER_TTL_MS + 50_000)
+  assert.equal(expired.length, 0)
+
+  assert.equal(formatBytes(512 * 1024), '512 KB')
+  assert.equal(formatBytes(12.4 * 1024 * 1024), '12.4 MB')
+  assert.equal(formatRemainingTtl(t0 + 23 * 3600_000, t0), '23h left')
 })

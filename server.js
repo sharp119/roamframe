@@ -1,4 +1,3 @@
-import {installed,renderOriginal,previewFrame,closePreview} from './original.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, lstatSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -81,12 +80,6 @@ export function localServer({
       }
       if (req.method !== 'POST') return reply(405, 'Use POST.')
       if (origin !== undefined && origin !== 'http://' + host) return reply(403, 'Local requests only.')
-      if(path==='/api/renderer')return reply(200,{available:installed()})
-      if(path==='/api/render'||path==='/api/frame'){
-        if(origin!=='http://'+host || req.headers['x-roamframe']!=='original')return reply(403,'Local editor only.')
-        if(path==='/api/frame')return await previewFrame(req,res,reply)
-        return await renderOriginal(req,res,directory,reply)
-      }
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'])) return reply(415, 'Use JSON.')
       if (!['/api/visit', '/api/subscribe', '/api/unsubscribe'].includes(path)) return reply(404, 'Unknown action.')
       const time = now()
@@ -126,7 +119,7 @@ export function localServer({
       reply(500, 'Local storage unavailable. Please try again.')
     }
   })
-  server.on('close', () => { closePreview(); db.close() })
+  server.on('close', () => db.close())
   return server
 }
 

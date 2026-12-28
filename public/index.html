@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#050e12">
 <title>Roamframe — Make a travel film from Google Maps Timeline</title>
-<meta name="description" content="Turn your Google Maps Timeline into an animated 1080p travel film directly in your browser, with zero uploads or account.">
+<meta name="description" content="Turn your Google Maps Timeline into an animated 1080p travel film and downloadable travel analytics report directly in your browser.">
 <meta property="og:title" content="Roamframe · Your year, in motion">
-<meta property="og:description" content="Make a cinematic travel film from your Google Maps Timeline, 100% on your device.">
+<meta property="og:description" content="Curate stops, explore travel analytics, export PDF/PNG reports and render a 1080p travel film — 100% on your device.">
 <meta property="og:type" content="website">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -24,6 +24,7 @@
   <symbol id="shareIcon" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4m0-11-6.8 4"/></symbol>
   <symbol id="copyIcon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
   <symbol id="imageIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
+  <symbol id="filePdf" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h2"/></symbol>
   <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.04 1.53 1.04.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></symbol>
   <symbol id="xLogo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z"/></symbol>
   <symbol id="whatsapp" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12.04 2a9.9 9.9 0 0 0-8.54 14.91L2.2 22l5.23-1.37A9.9 9.9 0 1 0 12.04 2Zm5.78 13.97c-.24.68-1.4 1.3-1.95 1.39-.51.08-1.16.11-1.88-.12-.44-.14-1-.33-1.71-.64-3.01-1.3-4.97-4.33-5.12-4.53-.15-.2-1.22-1.63-1.22-3.1s.77-2.2 1.05-2.5c.27-.3.6-.37.8-.37h.58c.19 0 .44-.07.68.52.25.6.84 2.06.92 2.21.07.15.12.33.02.53-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.6.17.3.77 1.27 1.66 2.06 1.14 1.01 2.1 1.33 2.4 1.48.3.15.47.12.64-.07.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.5.22.57.35.07.12.07.71-.17 1.39Z"/></symbol>
@@ -73,16 +74,121 @@
 
 <section id="strip" class="wrap">
   <span><svg><use href="#lock"/></svg> 100% in-browser rendering · Zero server uploads.</span>
-  <span>65,000+ offline cities <b>·</b> 1080p H.264 MP4 <b>·</b> No account needed</span>
+  <span>Curate cities &amp; sub-places <b>·</b> PDF &amp; PNG analytics <b>·</b> 1080p MP4</span>
 </section>
 
 <section id="editor" class="wrap" hidden>
   <div class="editorHead">
     <button id="back">← Start over</button>
-    <span class="eyebrow" id="source"></span>
-    <button class="import">Change file</button>
+    <div class="stepPills" role="tablist" aria-label="Workflow steps">
+      <button type="button" id="tabCurate" role="tab" aria-selected="true"><span>1</span> Curate &amp; Analyze</button>
+      <button type="button" id="tabStudio" role="tab" aria-selected="false"><span>2</span> Film Studio</button>
+    </div>
+    <div class="headRight">
+      <span class="eyebrow" id="source"></span>
+      <button class="import">Change file</button>
+    </div>
   </div>
-  <div class="workspace">
+
+  <!-- Shared Time Window Bar across Step 1 & Step 2 -->
+  <div class="windowBar">
+    <div class="windowFilters">
+      <label class="inlineField"><span>When</span><select id="period"></select></label>
+      <label class="inlineField" id="monthBox" hidden><span>Month</span><select id="month"></select></label>
+      <div class="inlineDates" id="custom" hidden>
+        <label class="inlineField"><span>From</span><input id="from" type="date"></label>
+        <label class="inlineField"><span>To</span><input id="to" type="date"></label>
+      </div>
+      <span id="rangeHint" class="windowSpan"></span>
+    </div>
+    <div class="windowActions">
+      <button type="button" id="toStudio" class="primary smallCta">Finalize &amp; Open Film Studio <svg><use href="#arrow"/></svg></button>
+      <button type="button" id="toCurate" class="outline smallCta" hidden>← Back to Timeline &amp; Analytics</button>
+    </div>
+  </div>
+
+  <!-- STEP 1: Vertical Hierarchical Timeline Curation + Interactive Travel Analytics Dashboard -->
+  <div id="stepCurate" class="curateGrid">
+    <aside class="timelinePanel">
+      <div class="panelHead">
+        <div>
+          <h2>Journey Timeline</h2>
+          <p class="note" id="curateSummary">Tick or untick cities, sub-places or dates.</p>
+        </div>
+        <button type="button" id="resetSelection" class="textAccent" hidden>Select all</button>
+      </div>
+
+      <div class="treeControls">
+        <div class="viewSwitch" role="group" aria-label="Group timeline by">
+          <button type="button" id="groupMonth" aria-pressed="true">Month &amp; Date</button>
+          <button type="button" id="groupPlace" aria-pressed="false">City &amp; Sub-places</button>
+        </div>
+        <input type="search" id="placeSearch" placeholder="Filter city, sub-place or date…" aria-label="Filter places or dates">
+      </div>
+
+      <div id="verticalTree" class="vTree" role="region" aria-label="Selectable journey hierarchy"></div>
+    </aside>
+
+    <div class="analyticsPanel">
+      <div class="dashHead">
+        <div>
+          <h2>Travel Analytics Dashboard</h2>
+          <p class="note" id="dashSpan">Live insights from your ticked places and dates.</p>
+        </div>
+        <div class="dashExports">
+          <button type="button" id="downloadPdf" class="outline small"><svg><use href="#filePdf"/></svg><span>Download PDF</span></button>
+          <button type="button" id="downloadPng" class="outline small"><svg><use href="#imageIcon"/></svg><span>Download PNG</span></button>
+        </div>
+      </div>
+
+      <div class="dashCard mapPreviewCard">
+        <div class="cardTopRow">
+          <strong>Curated Route Footprint</strong>
+          <span class="cardLegend">Coloured by month · Unticked stops dimmed</span>
+        </div>
+        <canvas id="analyticsMap" aria-label="2D overview of included and excluded travel stops"></canvas>
+      </div>
+
+      <div id="kpiGrid" class="kpiBento"></div>
+
+      <div class="dashCard">
+        <div class="cardTopRow">
+          <strong>Monthly Distance Profile</strong>
+          <span class="cardLegend" id="monthlyLegend">Kilometres per month</span>
+        </div>
+        <div id="monthlyChart" class="barChartWrap"></div>
+      </div>
+
+      <div class="dashCard">
+        <div class="cardTopRow">
+          <strong id="heatmapTitle">Daily Activity Heatmap</strong>
+          <span class="heatLegend">Less <i class="h0"></i><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i> More</span>
+        </div>
+        <div id="heatmapChart" class="heatmapWrap"></div>
+      </div>
+
+      <div class="dashSplit">
+        <div class="dashCard">
+          <div class="cardTopRow">
+            <strong>Top Regions &amp; Sub-places</strong>
+            <span class="cardLegend">By recorded days</span>
+          </div>
+          <div id="topHubsChart" class="hubsList"></div>
+        </div>
+
+        <div class="dashCard">
+          <div class="cardTopRow">
+            <strong>Transport &amp; 24h Rhythm</strong>
+            <span class="cardLegend">Speed profile &amp; local hour</span>
+          </div>
+          <div id="rhythmChart" class="rhythmWrap"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 2: Film Studio + Expandable Curated Stops & Dates Drawer -->
+  <div id="stepStudio" class="workspace" hidden>
     <div class="monitor">
       <div id="screen">
         <canvas id="preview" hidden aria-label="Current frame of your travel film"></canvas>
@@ -106,20 +212,19 @@
     </div>
 
     <div class="controls">
-      <h2>Your film</h2>
-      <p id="rangeHint" class="note"></p>
-      <label>When<select id="period"></select></label>
-      <div class="fields" id="custom" hidden>
-        <label>From<input id="from" type="date"></label>
-        <label>To<input id="to" type="date"></label>
-      </div>
-      <label id="monthBox" hidden>Month<select id="month"></select></label>
+      <h2>Film Studio</h2>
       <div class="fields">
         <label>Format<select id="format"><option value="wide">16:9 · Wide</option><option value="tall">9:16 · Vertical</option></select></label>
         <label>Length<select id="duration"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="90">90 seconds</option><option value="180" selected>3 minutes</option></select></label>
       </div>
       <label>Film title<input type="text" id="title" value="Travels" maxlength="12"></label>
       <p id="spec" class="note"></p>
+
+      <details id="studioStopsDrawer">
+        <summary>Curated places &amp; dates <small id="drawerCount">All included</small></summary>
+        <p class="note">Expand any city or month below to tick or untick stops right before rendering, or <button type="button" id="openFullAnalytics" class="inlineAction">open full Analytics &amp; PDF ↗</button></p>
+        <div id="studioTree" class="vTree compactTree"></div>
+      </details>
 
       <details><summary>Music <small id="sound">Off</small></summary>
         <p class="note">Add songs you have permission to use. Music stays in your browser. Short tracks loop.</p>
@@ -177,7 +282,7 @@
   <div class="footerAboutRow">
     <div class="footerBio">
       <span class="footerTitle"><img src="icon.svg" width="22" height="22" alt=""><strong>Roamframe</strong></span>
-      <p>Open-source, privacy-first travel film studio. Turn your Google Maps Timeline into an animated 1080p film directly on your device — no account, no cloud upload.</p>
+      <p>Open-source, privacy-first travel film &amp; analytics studio. Curate stops, export PDF/PNG dashboards and render 1080p travel films directly on your device — no account, no cloud upload.</p>
     </div>
     <div class="footerLinks">
       <button data-open="instructions">How it works</button>
@@ -202,8 +307,8 @@
   <h2>How it works</h2>
   <ol>
     <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
-    <li><strong>Drop the JSON or ZIP.</strong> Choose it here or drop it on this page. Everything runs locally inside your browser tab.</li>
-    <li><strong>Make it yours.</strong> Pick dates, a format and a soundtrack. Scrub at Full HD, test a 5-second clip and export your MP4 on-device.</li>
+    <li><strong>Curate &amp; explore stats.</strong> View your grouped cities, sub-places and dates on a vertical timeline, untick any stops you want hidden, and download a PDF or PNG analytics report.</li>
+    <li><strong>Render &amp; share your film.</strong> Open Film Studio, pick `16:9` or `9:16` and a soundtrack, preview a 5-second HD clip, and export your 1080p MP4 on-device.</li>
   </ol>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
@@ -237,9 +342,9 @@
 
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
-  <p>Your Timeline JSON/ZIP, audio tracks, route planning and MP4 encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
+  <p>Your Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and MP4 encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
   <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
-  <p>Recent renders stay locally in your browser's IndexedDB and auto-clear after 24 hours (or anytime via “Clear all”). Exported videos can still reveal sensitive places even with endpoint trimming enabled — review the preview before sharing.</p>
+  <p>Recent renders stay locally in your browser's IndexedDB and auto-clear after 24 hours (or anytime via “Clear all”). Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>
 
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>

@@ -20,7 +20,7 @@ test('all UI references resolve and no unexpected third-party scripts or tracker
   // Forbid external <script src="http..."> or <link href="http...">
   assert.doesNotMatch(html, /<(?:script|link)\b[^>]*https?:\/\//i)
 
-  for (const file of ['index.html', 'style.css', 'app.js', 'record.js', 'renders.js', 'worker.js', 'zip.js', 'engine-plan.js', 'engine-mp4.js']) {
+  for (const file of ['index.html', 'style.css', 'app.js', 'record.js', 'renders.js', 'worker.js', 'zip.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-mp4.js']) {
     for (const [url] of read(file).matchAll(/https?:\/\/[^\s"'`)<]+/g)) {
       assert.match(url, ALLOWED_URLS, `Unexpected external URL in ${file}: ${url}`)
     }

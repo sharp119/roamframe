@@ -2,6 +2,18 @@ import { parseTimeline, buildRoute, trimEnds } from './route.js'
 import { createHero } from './hero.js'
 import { soundtrack } from './record.js'
 import { prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engine-plan.js'
+import {
+  buildJourneyHierarchy,
+  filterCuratedPoints,
+  filterCuratedActivities,
+  computeTravelAnalytics
+} from './engine-analytics.js'
+import {
+  MONTH_PALETTE,
+  drawAnalyticsMap,
+  generateAnalyticsPngBlob,
+  generateAnalyticsPdfBlob
+} from './engine-report.js'
 import { unpackDemoTiles, createTileAtlas, clearTileCache } from './engine-tiles.js'
 import { createFilmRenderer } from './engine-draw.js'
 import { exportClientMovie } from './engine-mp4.js'
@@ -33,6 +45,16 @@ let gazetteerPromise, demoTilesPromise, atlas, renderer, engineRoute, engineFram
 let frameCount = 0, fps = 30, previewReady = false, titleTimer, redrawQueued = false
 let savedSession = null
 let shelfUrls = []
+
+// Step 1 Curation & Analytics state
+let activeStep = 'curate' // 'curate' | 'studio'
+let treeMode = 'month'    // 'month' | 'place'
+let windowSamples = []
+let currentHierarchy = null
+let currentAnalytics = null
+let excludedLeaves = new Set()
+let expandedNodes = new Set()
+let studioDirty = true
 
 const setIcon = (id, active, name) => {
   $(id).querySelector('use').setAttribute('href', active ? '#pause' : '#play')
@@ -307,11 +329,10 @@ async function captureRenderAssets(filmRenderer, thumbFrameIdx) {
     tctx.drawImage(full, (480 - dw) * 0.5, (270 - dh) * 0.5, dw, dh)
     thumbBlob = await new Promise(resolve => thumb.toBlob(resolve, 'image/jpeg', 0.85))
 
-    // Render final full-route pullback frame as a crisp 1080p PNG Share Poster
     filmRenderer.renderFrame(full, filmRenderer.totalFrames - 1)
     posterBlob = await new Promise(resolve => full.toBlob(resolve, 'image/png'))
   } catch {
-    // Non-fatal if canvas export restricted
+    // Non-fatal
   }
   return { thumbBlob, posterBlob }
 }
@@ -327,7 +348,13 @@ $('scrub').oninput = () => {
   travel = +$('scrub').value / 1000
   hero?.(travel)
 }
-window.onresize = () => hero?.(travel)
+window.onresize = () => {
+  hero?.(travel)
+  if (currentAnalytics && !$('stepCurate').hidden) {
+    const rect = $('analyticsMap').getBoundingClientRect()
+    drawAnalyticsMap($('analyticsMap'), currentAnalytics, Math.max(320, rect.width || 680), 260)
+  }
+}
 for (const b of all('[data-open]')) b.onclick = () => show(b.dataset.open)
 for (const b of all('.close')) b.onclick = () => b.closest('dialog').close()
 
@@ -379,12 +406,585 @@ function resetAudio() {
   audioContext?.close(); audioContext = null
 }
 
+// Step Switcher: Step 1 (Curate & Analyze) <-> Step 2 (Film Studio)
+async function switchStep(step) {
+  activeStep = step
+  const isCurate = step === 'curate'
+  if (isCurate) pause(false)
+
+  $('tabCurate').setAttribute('aria-selected', String(isCurate))
+  $('tabStudio').setAttribute('aria-selected', String(!isCurate))
+  $('stepCurate').hidden = !isCurate
+  $('stepStudio').hidden = isCurate
+  $('toStudio').hidden = !isCurate
+  $('toCurate').hidden = isCurate
+
+  if (isCurate && currentAnalytics) {
+    requestAnimationFrame(() => {
+      const rect = $('analyticsMap').getBoundingClientRect()
+      drawAnalyticsMap($('analyticsMap'), currentAnalytics, Math.max(320, rect.width || 680), 260)
+    })
+  } else if (!isCurate && studioDirty && data) {
+    await rebuildStudioFilm()
+  }
+}
+
+$('tabCurate').onclick = $('toCurate').onclick = $('openFullAnalytics').onclick = () => switchStep('curate')
+$('tabStudio').onclick = $('toStudio').onclick = () => switchStep('studio')
+
+// Grouping mode toggle in Step 1 (Month & Date vs. City & Sub-places)
+$('groupMonth').onclick = () => {
+  treeMode = 'month'
+  $('groupMonth').setAttribute('aria-pressed', 'true')
+  $('groupPlace').setAttribute('aria-pressed', 'false')
+  renderTrees()
+}
+$('groupPlace').onclick = () => {
+  treeMode = 'place'
+  $('groupMonth').setAttribute('aria-pressed', 'false')
+  $('groupPlace').setAttribute('aria-pressed', 'true')
+  renderTrees()
+}
+$('placeSearch').oninput = () => renderTrees()
+
+$('resetSelection').onclick = () => {
+  excludedLeaves.clear()
+  onSelectionChanged()
+}
+
+function checkStateForLeafIds(leafIds) {
+  let included = 0
+  for (const id of leafIds) if (!excludedLeaves.has(id)) included++
+  if (included === 0) return { checked: false, indeterminate: false }
+  if (included === leafIds.length) return { checked: true, indeterminate: false }
+  return { checked: true, indeterminate: true }
+}
+
+function toggleLeafSet(leafIds, include) {
+  for (const id of leafIds) {
+    if (include) excludedLeaves.delete(id)
+    else excludedLeaves.add(id)
+  }
+  onSelectionChanged()
+}
+
+function buildTreeDom(container, query = '', compact = false) {
+  container.replaceChildren()
+  if (!currentHierarchy || !currentHierarchy.leaves.length) {
+    const empty = document.createElement('div')
+    empty.className = 'treeEmpty'
+    empty.textContent = 'No dated locations in this range.'
+    container.append(empty)
+    return
+  }
+
+  const q = query.trim().toLowerCase()
+  const matchLeaf = l => !q ||
+    l.hub.toLowerCase().includes(q) ||
+    l.sub.toLowerCase().includes(q) ||
+    l.day.includes(q) ||
+    l.dayLabel.toLowerCase().includes(q) ||
+    l.monthLabel.toLowerCase().includes(q)
+
+  let renderedGroups = 0
+
+  if (treeMode === 'month') {
+    for (const m of currentHierarchy.monthTree) {
+      const matchingHubs = m.hubs
+        .map(h => ({ ...h, visibleLeaves: h.leaves.filter(matchLeaf) }))
+        .filter(h => h.visibleLeaves.length > 0)
+      if (!matchingHubs.length) continue
+      renderedGroups++
+
+      const groupKey = `${compact ? 's:' : ''}m:${m.ym}`
+      // Expand first 2 months by default or when searching
+      const isOpen = !!q || expandedNodes.has(groupKey)
+      const allIds = matchingHubs.flatMap(h => h.visibleLeaves.map(l => l.id))
+      const st = checkStateForLeafIds(allIds)
+
+      const wrap = document.createElement('div')
+      wrap.className = 'vGroup'
+      wrap.style.setProperty('--node-color', MONTH_PALETTE[m.monthIndex % 12])
+
+      const card = document.createElement('div')
+      card.className = 'vGroupCard' + (isOpen ? ' vExpanded' : '') + (!st.checked ? ' vExcluded' : '')
+
+      const row = document.createElement('div')
+      row.className = 'vRow'
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.checked = st.checked
+      cb.indeterminate = st.indeterminate
+      cb.setAttribute('aria-label', `Include ${m.label}`)
+      cb.onchange = () => toggleLeafSet(allIds, cb.checked)
+
+      const toggleBtn = document.createElement('button')
+      toggleBtn.type = 'button'
+      toggleBtn.className = 'vToggle'
+      const titleDiv = document.createElement('div')
+      titleDiv.className = 'vTitle'
+      const strong = document.createElement('strong')
+      strong.textContent = m.label
+      const small = document.createElement('small')
+      small.textContent = `${m.hubs.length} ${m.hubs.length === 1 ? 'region' : 'regions'} · ${m.daysCount}d · ${Math.round(m.km).toLocaleString()} km`
+      titleDiv.append(strong, small)
+      const chev = document.createElement('span')
+      chev.className = 'vChev'
+      chev.textContent = '▸'
+      toggleBtn.append(titleDiv, chev)
+
+      const body = document.createElement('div')
+      body.className = 'vChildren'
+      body.hidden = !isOpen
+
+      toggleBtn.onclick = () => {
+        const openNow = !body.hidden
+        body.hidden = openNow
+        card.classList.toggle('vExpanded', !openNow)
+        if (openNow) expandedNodes.delete(groupKey)
+        else expandedNodes.add(groupKey)
+      }
+
+      for (const h of matchingHubs) {
+        const hKey = `${groupKey}:h:${h.hub}`
+        const hIds = h.visibleLeaves.map(l => l.id)
+        const hSt = checkStateForLeafIds(hIds)
+        const hOpen = !!q || expandedNodes.has(hKey) || matchingHubs.length === 1
+
+        const subCard = document.createElement('div')
+        subCard.className = 'vSubCard' + (hOpen ? ' vExpanded' : '') + (!hSt.checked ? ' vExcluded' : '')
+
+        const hRow = document.createElement('div')
+        hRow.className = 'vRow'
+        const hCb = document.createElement('input')
+        hCb.type = 'checkbox'
+        hCb.checked = hSt.checked
+        hCb.indeterminate = hSt.indeterminate
+        hCb.setAttribute('aria-label', `Include ${h.hub} in ${m.label}`)
+        hCb.onchange = () => toggleLeafSet(hIds, hCb.checked)
+
+        const hBtn = document.createElement('button')
+        hBtn.type = 'button'
+        hBtn.className = 'vToggle'
+        const hTitle = document.createElement('div')
+        hTitle.className = 'vTitle'
+        const hStrong = document.createElement('strong')
+        hStrong.textContent = h.hub
+        const hSmall = document.createElement('small')
+        hSmall.textContent = `${h.subCount} ${h.subCount === 1 ? 'area' : 'sub-places'} · ${h.visibleLeaves.length} ${h.visibleLeaves.length === 1 ? 'visit' : 'visits'}`
+        hTitle.append(hStrong, hSmall)
+        const hChev = document.createElement('span')
+        hChev.className = 'vChev'
+        hChev.textContent = '▸'
+        hBtn.append(hTitle, hChev)
+
+        const leavesBox = document.createElement('div')
+        leavesBox.className = 'vLeaves'
+        leavesBox.hidden = !hOpen
+
+        hBtn.onclick = () => {
+          const openNow = !leavesBox.hidden
+          leavesBox.hidden = openNow
+          subCard.classList.toggle('vExpanded', !openNow)
+          if (openNow) expandedNodes.delete(hKey)
+          else expandedNodes.add(hKey)
+        }
+
+        for (const leaf of h.visibleLeaves) {
+          const lbl = document.createElement('label')
+          const included = !excludedLeaves.has(leaf.id)
+          lbl.className = 'vLeaf' + (!included ? ' vExcluded' : '')
+          const lCb = document.createElement('input')
+          lCb.type = 'checkbox'
+          lCb.checked = included
+          lCb.onchange = () => toggleLeafSet([leaf.id], lCb.checked)
+          const nameSpan = document.createElement('span')
+          nameSpan.className = 'vLeafName'
+          nameSpan.textContent = leaf.sub
+          const metaSpan = document.createElement('span')
+          metaSpan.className = 'vLeafMeta'
+          metaSpan.textContent = `${leaf.dayLabel.slice(0, 6)} · ${leaf.startHM}`
+          lbl.append(lCb, nameSpan, metaSpan)
+          leavesBox.append(lbl)
+        }
+
+        hRow.append(hCb, hBtn)
+        subCard.append(hRow, leavesBox)
+        body.append(subCard)
+      }
+
+      row.append(cb, toggleBtn)
+      card.append(row, body)
+      wrap.append(card)
+      container.append(wrap)
+    }
+  } else {
+    // Group by Major City / Hub -> Sub-places -> Visit Dates
+    currentHierarchy.placeTree.forEach((h, idx) => {
+      const matchingSubs = h.subs
+        .map(s => ({ ...s, visibleLeaves: s.leaves.filter(matchLeaf) }))
+        .filter(s => s.visibleLeaves.length > 0)
+      if (!matchingSubs.length) return
+      renderedGroups++
+
+      const groupKey = `${compact ? 's:' : ''}p:${h.hub}`
+      const isOpen = !!q || expandedNodes.has(groupKey)
+      const allIds = matchingSubs.flatMap(s => s.visibleLeaves.map(l => l.id))
+      const st = checkStateForLeafIds(allIds)
+
+      const wrap = document.createElement('div')
+      wrap.className = 'vGroup'
+      wrap.style.setProperty('--node-color', MONTH_PALETTE[idx % 12])
+
+      const card = document.createElement('div')
+      card.className = 'vGroupCard' + (isOpen ? ' vExpanded' : '') + (!st.checked ? ' vExcluded' : '')
+
+      const row = document.createElement('div')
+      row.className = 'vRow'
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.checked = st.checked
+      cb.indeterminate = st.indeterminate
+      cb.setAttribute('aria-label', `Include ${h.hub}`)
+      cb.onchange = () => toggleLeafSet(allIds, cb.checked)
+
+      const toggleBtn = document.createElement('button')
+      toggleBtn.type = 'button'
+      toggleBtn.className = 'vToggle'
+      const titleDiv = document.createElement('div')
+      titleDiv.className = 'vTitle'
+      const strong = document.createElement('strong')
+      strong.textContent = h.hub
+      const small = document.createElement('small')
+      small.textContent = `${h.subs.length} ${h.subs.length === 1 ? 'area' : 'sub-places'} · ${h.daysCount}d · ${h.pointsCount.toLocaleString()} pts`
+      titleDiv.append(strong, small)
+      const chev = document.createElement('span')
+      chev.className = 'vChev'
+      chev.textContent = '▸'
+      toggleBtn.append(titleDiv, chev)
+
+      const body = document.createElement('div')
+      body.className = 'vChildren'
+      body.hidden = !isOpen
+
+      toggleBtn.onclick = () => {
+        const openNow = !body.hidden
+        body.hidden = openNow
+        card.classList.toggle('vExpanded', !openNow)
+        if (openNow) expandedNodes.delete(groupKey)
+        else expandedNodes.add(groupKey)
+      }
+
+      for (const s of matchingSubs) {
+        const sKey = `${groupKey}:s:${s.sub}`
+        const sIds = s.visibleLeaves.map(l => l.id)
+        const sSt = checkStateForLeafIds(sIds)
+        const sOpen = !!q || expandedNodes.has(sKey)
+
+        const subCard = document.createElement('div')
+        subCard.className = 'vSubCard' + (sOpen ? ' vExpanded' : '') + (!sSt.checked ? ' vExcluded' : '')
+
+        const sRow = document.createElement('div')
+        sRow.className = 'vRow'
+        const sCb = document.createElement('input')
+        sCb.type = 'checkbox'
+        sCb.checked = sSt.checked
+        sCb.indeterminate = sSt.indeterminate
+        sCb.setAttribute('aria-label', `Include ${s.sub}`)
+        sCb.onchange = () => toggleLeafSet(sIds, sCb.checked)
+
+        const sBtn = document.createElement('button')
+        sBtn.type = 'button'
+        sBtn.className = 'vToggle'
+        const sTitle = document.createElement('div')
+        sTitle.className = 'vTitle'
+        const sStrong = document.createElement('strong')
+        sStrong.textContent = s.sub
+        const sSmall = document.createElement('small')
+        sSmall.textContent = `${s.daysCount} ${s.daysCount === 1 ? 'day' : 'days'} · ${s.pointsCount.toLocaleString()} pts`
+        sTitle.append(sStrong, sSmall)
+        const sChev = document.createElement('span')
+        sChev.className = 'vChev'
+        sChev.textContent = '▸'
+        sBtn.append(sTitle, sChev)
+
+        const leavesBox = document.createElement('div')
+        leavesBox.className = 'vLeaves'
+        leavesBox.hidden = !sOpen
+
+        sBtn.onclick = () => {
+          const openNow = !leavesBox.hidden
+          leavesBox.hidden = openNow
+          subCard.classList.toggle('vExpanded', !openNow)
+          if (openNow) expandedNodes.delete(sKey)
+          else expandedNodes.add(sKey)
+        }
+
+        for (const leaf of s.visibleLeaves) {
+          const lbl = document.createElement('label')
+          const included = !excludedLeaves.has(leaf.id)
+          lbl.className = 'vLeaf' + (!included ? ' vExcluded' : '')
+          const lCb = document.createElement('input')
+          lCb.type = 'checkbox'
+          lCb.checked = included
+          lCb.onchange = () => toggleLeafSet([leaf.id], lCb.checked)
+          const nameSpan = document.createElement('span')
+          nameSpan.className = 'vLeafName'
+          nameSpan.textContent = leaf.dayLabel
+          const metaSpan = document.createElement('span')
+          metaSpan.className = 'vLeafMeta'
+          metaSpan.textContent = `${leaf.startHM}–${leaf.endHM}`
+          lbl.append(lCb, nameSpan, metaSpan)
+          leavesBox.append(lbl)
+        }
+
+        sRow.append(sCb, sBtn)
+        subCard.append(sRow, leavesBox)
+        body.append(subCard)
+      }
+
+      row.append(cb, toggleBtn)
+      card.append(row, body)
+      wrap.append(card)
+      container.append(wrap)
+    })
+  }
+
+  if (renderedGroups === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'treeEmpty'
+    empty.textContent = 'No places or dates match that filter.'
+    container.append(empty)
+  }
+}
+
+function renderTrees() {
+  buildTreeDom($('verticalTree'), $('placeSearch').value, false)
+  buildTreeDom($('studioTree'), '', true)
+}
+
+function renderDashboard(analytics) {
+  $('dashSpan').textContent = `${analytics.dateSpan} · ${analytics.keptLeavesCount} of ${analytics.totalLeavesCount} stops included`
+  $('curateSummary').textContent = analytics.excludedLeavesCount
+    ? `${analytics.keptLeavesCount} included · ${analytics.excludedLeavesCount} hidden`
+    : `All ${analytics.totalLeavesCount} dated stops included`
+  $('resetSelection').hidden = analytics.excludedLeavesCount === 0
+  $('drawerCount').textContent = analytics.excludedLeavesCount
+    ? `${analytics.keptLeavesCount}/${analytics.totalLeavesCount} included`
+    : `All ${analytics.totalLeavesCount} included`
+
+  // 1. 2D Route Footprint Map
+  if (!$('stepCurate').hidden) {
+    const rect = $('analyticsMap').getBoundingClientRect()
+    drawAnalyticsMap($('analyticsMap'), analytics, Math.max(320, rect.width || 680), 260)
+  }
+
+  // 2. 6 KPI Bento Cards
+  const kpiBox = $('kpiGrid')
+  kpiBox.replaceChildren()
+  const kpis = [
+    ['Total distance', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
+    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, `Longest streak: ${analytics.longestStreak}d`],
+    ['Cities & areas', `${analytics.hubCount} hubs · ${analytics.subPlaceCount} areas`, `${analytics.keptPointsCount.toLocaleString()} GPS points`],
+    ['Farthest stop', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'Within single hub'],
+    ['Peak month', analytics.peakMonth ? analytics.peakMonth.short + ' ' + analytics.peakMonth.ym.slice(0, 4) : '—', analytics.peakMonth ? `${Math.round(analytics.peakMonth.km).toLocaleString()} km · ${analytics.peakMonth.daysCount}d` : '—'],
+    ['Biggest day', analytics.peakDay ? `${Math.round(analytics.peakDay.km).toLocaleString()} km` : '—', analytics.peakDay ? `${analytics.peakDay.dayLabel} (${analytics.peakDay.place})` : '—']
+  ]
+  for (const [lbl, val, sub] of kpis) {
+    const card = document.createElement('div')
+    card.className = 'kpiCard'
+    const s = document.createElement('span'); s.textContent = lbl
+    const b = document.createElement('strong'); b.textContent = val
+    const sm = document.createElement('small'); sm.textContent = sub
+    card.append(s, b, sm)
+    kpiBox.append(card)
+  }
+
+  // 3. Monthly Distance Bar Chart
+  const barWrap = $('monthlyChart')
+  barWrap.replaceChildren()
+  const months = analytics.monthly.slice(-16)
+  const maxKm = Math.max(1, ...months.map(m => m.km))
+  for (const m of months) {
+    const col = document.createElement('div')
+    col.className = 'mBarCol'
+    col.title = `${m.label}: ${m.km.toFixed(1)} km across ${m.daysCount} days`
+    const val = document.createElement('span')
+    val.className = 'mBarVal'
+    val.textContent = m.km >= 1 ? Math.round(m.km).toLocaleString() : ''
+    const track = document.createElement('div')
+    track.className = 'mBarTrack'
+    const fill = document.createElement('div')
+    fill.className = 'mBarFill'
+    fill.style.height = `${Math.max(3, (m.km / maxKm) * 100)}%`
+    fill.style.background = m.km > 0 ? MONTH_PALETTE[m.monthIndex % 12] : '#132836'
+    track.append(fill)
+    const lbl = document.createElement('span')
+    lbl.className = 'mBarLbl'
+    lbl.textContent = m.short
+    col.append(val, track, lbl)
+    barWrap.append(col)
+  }
+
+  // 4. 365-Day Calendar Heatmap SVG
+  $('heatmapTitle').textContent = `${analytics.anchorYear} Daily Movement Heatmap`
+  const heatColors = ['#0b1c26', '#113a3a', '#1b6b61', '#3cb89f', '#8ff3db']
+  const svgNs = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNs, 'svg')
+  svg.setAttribute('viewBox', '0 0 760 112')
+  svg.setAttribute('class', 'heatmapSvg')
+  for (const cell of analytics.heatmapCells) {
+    const rect = document.createElementNS(svgNs, 'rect')
+    rect.setAttribute('x', String(6 + cell.week * 14))
+    rect.setAttribute('y', String(6 + cell.dow * 14))
+    rect.setAttribute('width', '11')
+    rect.setAttribute('height', '11')
+    rect.setAttribute('rx', '2.5')
+    rect.setAttribute('fill', heatColors[cell.level])
+    const t = document.createElementNS(svgNs, 'title')
+    t.textContent = cell.active ? `${cell.ymd}: ${cell.km.toFixed(1)} km` : `${cell.ymd}: No recorded travel`
+    rect.append(t)
+    svg.append(rect)
+  }
+  $('heatmapChart').replaceChildren(svg)
+
+  // 5. Top Regions & Sub-places
+  const hubsBox = $('topHubsChart')
+  hubsBox.replaceChildren()
+  if (!analytics.topHubs.length) {
+    const p = document.createElement('p'); p.className = 'note'; p.textContent = 'No places selected.'; hubsBox.append(p)
+  } else {
+    analytics.topHubs.slice(0, 6).forEach((h, idx) => {
+      const row = document.createElement('div')
+      row.className = 'hubRow'
+      const top = document.createElement('div')
+      top.className = 'hubRowTop'
+      const st = document.createElement('strong'); st.textContent = h.hub
+      const sp = document.createElement('span'); sp.textContent = `${h.daysCount}d · ${h.subCount} ${h.subCount === 1 ? 'area' : 'sub-places'}`
+      top.append(st, sp)
+
+      const subs = document.createElement('div')
+      subs.className = 'hubSubs'
+      subs.textContent = h.subPlaces.join(' · ')
+
+      const meter = document.createElement('div')
+      meter.className = 'hubMeter'
+      const fill = document.createElement('div')
+      fill.style.width = `${Math.max(4, (h.daysCount / analytics.maxHubDays) * 100)}%`
+      fill.style.background = MONTH_PALETTE[idx % 12]
+      meter.append(fill)
+
+      row.append(top, subs, meter)
+      hubsBox.append(row)
+    })
+  }
+
+  // 6. Transport Mode Split & 24h Local Rhythm
+  const rhythmBox = $('rhythmChart')
+  rhythmBox.replaceChildren()
+  const modeBars = document.createElement('div')
+  modeBars.className = 'modeBars'
+  const mSum = Math.max(0.01, analytics.modes.localKm + analytics.modes.roadRailKm + analytics.modes.airKm)
+  for (const [label, val, col] of [
+    ['Local & Urban (<28 km/h)', analytics.modes.localKm, '#8ff3db'],
+    ['Road & Rail (28–230 km/h)', analytics.modes.roadRailKm, '#5bd2ff'],
+    ['Flights & High-Speed', analytics.modes.airKm, '#ff629f']
+  ]) {
+    const item = document.createElement('div')
+    item.className = 'modeItem'
+    const head = document.createElement('div')
+    head.className = 'modeHead'
+    const s1 = document.createElement('span'); s1.textContent = label
+    const s2 = document.createElement('span'); s2.style.color = col
+    s2.textContent = `${Math.round(val).toLocaleString()} km (${Math.round((val / mSum) * 100)}%)`
+    head.append(s1, s2)
+    const meter = document.createElement('div'); meter.className = 'hubMeter'
+    const fill = document.createElement('div')
+    fill.style.width = `${Math.max(2, (val / mSum) * 100)}%`
+    fill.style.background = col
+    meter.append(fill)
+    item.append(head, meter)
+    modeBars.append(item)
+  }
+
+  const hrWrap = document.createElement('div')
+  const hrHist = document.createElement('div')
+  hrHist.className = 'hourHist'
+  const maxHr = Math.max(0.01, ...analytics.hourlyKm)
+  for (let h = 0; h < 24; h++) {
+    const bar = document.createElement('div')
+    bar.className = 'hourCol'
+    bar.style.height = `${Math.max(4, (analytics.hourlyKm[h] / maxHr) * 100)}%`
+    bar.style.background = h >= 6 && h < 18 ? '#8ff3db' : '#5bd2ff'
+    bar.title = `${String(h).padStart(2, '0')}:00 — ${analytics.hourlyKm[h].toFixed(1)} km`
+    hrHist.append(bar)
+  }
+  const hrTicks = document.createElement('div')
+  hrTicks.className = 'hourTicks'
+  hrTicks.innerHTML = '<span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span>'
+  hrWrap.append(hrHist, hrTicks)
+  rhythmBox.append(modeBars, hrWrap)
+}
+
+function onSelectionChanged() {
+  if (!currentHierarchy) return
+  currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
+  renderTrees()
+  renderDashboard(currentAnalytics)
+  studioDirty = true
+  if (activeStep === 'studio') rebuildStudioFilm()
+}
+
+// Download PDF & PNG Analytics Reports
+$('downloadPng').onclick = async () => {
+  if (!currentAnalytics) return
+  const btn = $('downloadPng')
+  btn.disabled = true
+  try {
+    const title = $('title').value.trim() || 'Journey'
+    const blob = await generateAnalyticsPngBlob(currentAnalytics, title)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${title.replace(/[^a-zA-Z0-9_-]+/g, '_')}_Analytics_Dashboard.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  } catch (e) {
+    errorBox(e.message || 'Could not generate PNG report.')
+  } finally {
+    btn.disabled = false
+  }
+}
+
+$('downloadPdf').onclick = async () => {
+  if (!currentAnalytics) return
+  const btn = $('downloadPdf')
+  btn.disabled = true
+  try {
+    const title = $('title').value.trim() || 'Journey'
+    const blob = await generateAnalyticsPdfBlob(currentAnalytics, title)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${title.replace(/[^a-zA-Z0-9_-]+/g, '_')}_Analytics_Report.pdf`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  } catch (e) {
+    errorBox(e.message || 'Could not generate PDF report.')
+  } finally {
+    btn.disabled = false
+  }
+}
+
 function snapshotCurrentSession() {
   if (!data) return
   savedSession = {
     data,
     isDemo,
     atlas,
+    activeStep,
+    treeMode,
+    excluded: [...excludedLeaves],
     period: $('period').value,
     month: $('month').value,
     from: $('from').value,
@@ -404,10 +1004,11 @@ function leaveEditorToHome(pushHistory = true) {
   snapshotCurrentSession()
   pause(false); resetAudio(); previewReady = false
   clearTimeout(titleTimer)
-  data = renderer = engineRoute = engineFrames = null
+  data = renderer = engineRoute = engineFrames = currentHierarchy = currentAnalytics = null
+  windowSamples = []
   $('preview').hidden = true
   $('editor').hidden = true; $('landing').hidden = $('strip').hidden = false
-  for (const id of ['period', 'month', 'stats', 'rangeHint', 'detail', 'empty', 'cacheStatus']) $(id).replaceChildren()
+  for (const id of ['period', 'month', 'stats', 'rangeHint', 'detail', 'empty', 'cacheStatus', 'verticalTree', 'studioTree', 'kpiGrid']) $(id).replaceChildren()
   if (pushHistory && location.hash === '#editor') {
     history.replaceState(null, '', location.pathname + location.search)
   }
@@ -430,6 +1031,11 @@ window.addEventListener('popstate', () => {
     return
   }
   if (!$('editor').hidden) {
+    if (activeStep === 'studio') {
+      switchStep('curate')
+      history.pushState({ editor: true }, '', '#editor')
+      return
+    }
     leaveEditorToHome(false)
   } else if (location.hash === '#editor' && savedSession) {
     loadProject(savedSession.data, savedSession.isDemo, savedSession)
@@ -478,7 +1084,7 @@ function openFile(file) {
   pause(false)
   if (!/\.(json|zip)$/i.test(file.name)) return errorBox('Choose a .json or .zip Timeline export.')
   if (!file.size || file.size > 150 * 1024 ** 2) return errorBox('Use a nonempty JSON or ZIP file up to 150 MB.')
-  status('Reading your Timeline', 'Checking dates and locations privately in your browser…', true)
+  status('Reading your Timeline', 'Grouping cities, sub-places and travel analytics privately in your browser…', true)
   try {
     worker = new Worker('worker.js', { type: 'module' })
     worker.onerror = () => { worker?.terminate(); worker = null; errorBox('The file could not be processed. Try a smaller export or another browser.') }
@@ -533,18 +1139,27 @@ async function loadProject(input, demo, restore = null) {
     $('duration').value = restore.duration
     $('title').value = restore.title
     $('trim').checked = restore.trim
+    excludedLeaves = new Set(restore.excluded || [])
+    treeMode = restore.treeMode || 'month'
   } else {
     $('format').value = 'wide'
     $('duration').value = demo ? '30' : '180'
     $('trim').checked = false
     $('from').value = days[0]; $('to').value = days[1]
     $('title').value = demo ? 'Alps' : india ? 'India' : 'Travels'
+    excludedLeaves = new Set()
+    expandedNodes = new Set()
+    treeMode = 'month'
   }
+  $('groupMonth').setAttribute('aria-pressed', String(treeMode === 'month'))
+  $('groupPlace').setAttribute('aria-pressed', String(treeMode === 'place'))
+  $('placeSearch').value = ''
 
   $('editor').hidden = false; $('strip').hidden = $('landing').hidden = true
   $('source').textContent = demo ? 'Demo trip' : 'Your Timeline'
   if (location.hash !== '#editor') history.pushState({ editor: true }, '', '#editor')
-  await refreshRoute(restore?.position ?? null)
+
+  await refreshDateWindow(restore?.position ?? null, restore?.activeStep || 'curate')
   window.scrollTo(0, 0)
 }
 
@@ -577,35 +1192,91 @@ function renderStatsBento(kmVal, estimated, daysCount, pointsCount) {
   }
 }
 
-async function refreshRoute(initialFrame = null) {
+// Recompute date-window samples, hierarchical vertical tree, and Travel Analytics Dashboard
+async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
+  pause(false)
+  const period = $('period').value
+  $('custom').hidden = period !== 'custom'
+  $('monthBox').hidden = period !== 'month'
+
+  try {
+    const from = $('from').value, to = $('to').value
+    if (period === 'custom' && (!from || !to || from > to)) throw new Error('Choose a valid start and end date.')
+    let samples = data.points.filter(({ day }) =>
+      period === 'all' || (period === 'custom' ? day >= from && day <= to : day.startsWith(period === 'month' ? $('month').value : period))
+    )
+    const observed = samples.filter(p => !p.estimated)
+    if (observed.length >= 2) samples = observed
+    if (samples.length < 2) throw new Error('Too few locations in the selected dates.')
+
+    windowSamples = samples
+    const gaz = await loadGazetteer()
+    currentHierarchy = buildJourneyHierarchy(windowSamples, gaz)
+
+    // Auto-expand the first two groups on initial load so sub-places are immediately visible
+    if (expandedNodes.size === 0) {
+      for (const m of currentHierarchy.monthTree.slice(0, 2)) expandedNodes.add(`m:${m.ym}`)
+      for (const p of currentHierarchy.placeTree.slice(0, 2)) expandedNodes.add(`p:${p.hub}`)
+    }
+
+    currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
+    studioDirty = true
+    await switchStep(targetStep)
+    renderTrees()
+    renderDashboard(currentAnalytics)
+
+    if (targetStep === 'studio') {
+      await rebuildStudioFilm(initialFrame)
+    }
+  } catch (e) {
+    windowSamples = []
+    currentHierarchy = null
+    currentAnalytics = null
+    $('verticalTree').replaceChildren()
+    $('studioTree').replaceChildren()
+    if (targetStep === 'curate') errorBox(e.message)
+    else {
+      renderer = null
+      $('empty').textContent = e.message
+      $('loading').hidden = false
+      $('preview').hidden = true
+      checkCodec()
+    }
+  }
+}
+
+// Build 1080p live film renderer in Step 2 strictly from the user's ticked/curated places & dates
+async function rebuildStudioFilm(initialFrame = null) {
   pause(false); previewReady = false
   clearTimeout(titleTimer)
-  const period = $('period').value
-  $('custom').hidden = period !== 'custom'; $('monthBox').hidden = period !== 'month'
   renderer = engineRoute = engineFrames = null
   $('preview').hidden = true
   $('loading').hidden = false; $('retry').hidden = true
   $('stats').replaceChildren()
   $('detail').textContent = $('resolution').textContent = ''
+
   try {
-    const from = $('from').value, to = $('to').value
-    if (period === 'custom' && (!from || !to || from > to)) throw new Error('Choose a valid start and end date.')
-    let samples = data.points.filter(({ day }) => period === 'all' || (period === 'custom' ? day >= from && day <= to : day.startsWith(period === 'month' ? $('month').value : period)))
-    const observed = samples.filter(p => !p.estimated)
-    if (observed.length >= 2) samples = observed
+    if (!currentHierarchy || !windowSamples.length) throw new Error('Choose a date range with at least two locations.')
+    let samples = filterCuratedPoints(windowSamples, currentHierarchy.pointLeafIds, excludedLeaves)
     if ($('trim').checked) {
       samples = trimEnds(samples)
-      if (samples.length < 2) throw new Error('Too little movement remains after hiding the ends. Extend the dates or turn off trimming.')
+    }
+    if (samples.length < 2) {
+      throw new Error('Too few locations remain after unticking stops or hiding ends. Tick at least two stops to preview your film.')
     }
     buildRoute(samples)
+
     const opt = settings()
-    if (!/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,11}$/.test(opt.title)) throw new Error('Enter a short title with 1–12 Latin letters or digits.')
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,11}$/.test(opt.title)) {
+      throw new Error('Enter a short title with 1–12 Latin letters or digits.')
+    }
 
     $('empty').textContent = 'Planning camera and offline city labels…'
     const gaz = await loadGazetteer()
     const portrait = opt.format === 'tall'
     fps = portrait ? 60 : 30
-    engineRoute = prepareRoute(samples, $('trim').checked ? [] : data.activities, period)
+    const acts = $('trim').checked ? [] : filterCuratedActivities(data.activities, samples, excludedLeaves)
+    engineRoute = prepareRoute(samples, acts, $('period').value)
     const places = journeyPlaces(engineRoute, gaz)
     engineFrames = planFrames(engineRoute, portrait, opt.duration, fps)
     atlas ??= createTileAtlas(isDemo ? { demoTiles: await loadDemoTiles() } : {})
@@ -626,7 +1297,9 @@ async function refreshRoute(initialFrame = null) {
     $('preview').className = opt.format
     $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + '  ·  ' + fps + ' fps  ·  H.264 MP4'
     renderStatsBento(engineRoute.totalKm, engineRoute.estimated, engineRoute.days, samples.length)
-    $('detail').textContent = 'Opening on a highlight. Drag the timeline or press play in instant Full HD.'
+    $('detail').textContent = excludedLeaves.size
+      ? `${excludedLeaves.size} unticked ${excludedLeaves.size === 1 ? 'stop' : 'stops'} excluded from this film.`
+      : 'Opening on a highlight. Drag the timeline or press play in instant Full HD.'
     sync()
 
     renderer.renderFrame($('preview'), position, scheduleRedraw)
@@ -634,6 +1307,7 @@ async function refreshRoute(initialFrame = null) {
     $('preview').hidden = false
     $('resolution').textContent = '1080p · Live HD'
     previewReady = true
+    studioDirty = false
     snapshotCurrentSession()
   } catch (e) {
     renderer = null
@@ -683,7 +1357,7 @@ function play() {
   setIcon('playback', true, 'preview')
 }
 
-$('retry').onclick = () => refreshRoute()
+$('retry').onclick = () => rebuildStudioFilm()
 $('restart').onclick = () => { pause(false); position = 0; sync(); play() }
 $('playback').onclick = () => (playing ? pause() : play())
 $('seek').oninput = () => {
@@ -692,14 +1366,16 @@ $('seek').oninput = () => {
   sync()
   if (renderer) renderer.renderFrame($('preview'), position, scheduleRedraw)
 }
-for (const id of ['period', 'month', 'from', 'to', 'trim', 'duration']) $(id).onchange = () => refreshRoute()
+
+for (const id of ['period', 'month', 'from', 'to']) $(id).onchange = () => refreshDateWindow(null, activeStep)
+for (const id of ['trim', 'duration']) $(id).onchange = () => rebuildStudioFilm()
 $('format').onchange = () => {
   if (!isDemo) $('duration').value = $('format').value === 'tall' ? '90' : '180'
-  refreshRoute()
+  rebuildStudioFilm()
 }
 $('title').oninput = () => {
   pause(false); previewReady = false; checkCodec()
-  clearTimeout(titleTimer); titleTimer = setTimeout(() => refreshRoute(), 300)
+  clearTimeout(titleTimer); titleTimer = setTimeout(() => rebuildStudioFilm(), 300)
 }
 for (const id of ['volume', 'fade', 'offset']) $(id).oninput = () => pause()
 document.onvisibilitychange = () => { if (document.hidden && playing) pause() }

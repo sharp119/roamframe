@@ -18,6 +18,12 @@ import {
   buildChapters
 } from '../public/engine-plan.js'
 import { shadeTilePixels, unpackDemoTiles } from '../public/engine-tiles.js'
+import {
+  buildJourneyHierarchy,
+  filterCuratedPoints,
+  computeTravelAnalytics
+} from '../public/engine-analytics.js'
+import { buildPdfFromJpegs } from '../public/engine-report.js'
 import { muxMp4 } from '../public/engine-mp4.js'
 import { extractTimelineJsonText } from '../public/zip.js'
 import {
@@ -248,4 +254,70 @@ test('recent renders vault persists videos, caps at 8 entries, and auto-clears a
   assert.equal(formatBytes(512 * 1024), '512 KB')
   assert.equal(formatBytes(12.4 * 1024 * 1024), '12.4 MB')
   assert.equal(formatRemainingTtl(t0 + 23 * 3600_000, t0), '23h left')
+})
+
+test('hierarchical Journey Explorer clusters Metro -> Sub-places & Dates and updates analytics on untick', () => {
+  const rawPack = gunzipSync(readFileSync(join(ROOT, 'public', 'assets', 'places.pack')))
+  const gaz = decodeGazetteer(rawPack.buffer.slice(rawPack.byteOffset, rawPack.byteOffset + rawPack.byteLength))
+
+  // Synthetic Delhi NCR multi-stop journey (New Delhi -> Gurugram -> Noida) + distant trip to Innsbruck
+  const samples = [
+    { lat: 28.6139, lon: 77.2090, t: Date.parse('2026-02-10T09:00:00+05:30'), day: '2026-02-10', zone: 330 },
+    { lat: 28.6200, lon: 77.2150, t: Date.parse('2026-02-10T11:00:00+05:30'), day: '2026-02-10', zone: 330 },
+    { lat: 28.4595, lon: 77.0266, t: Date.parse('2026-02-11T10:00:00+05:30'), day: '2026-02-11', zone: 330 },
+    { lat: 28.4650, lon: 77.0300, t: Date.parse('2026-02-11T15:00:00+05:30'), day: '2026-02-11', zone: 330 },
+    { lat: 28.5355, lon: 77.3910, t: Date.parse('2026-02-12T12:00:00+05:30'), day: '2026-02-12', zone: 330 },
+    { lat: 47.2692, lon: 11.4041, t: Date.parse('2026-07-05T14:00:00+02:00'), day: '2026-07-05', zone: 120 },
+    { lat: 47.2750, lon: 11.4100, t: Date.parse('2026-07-05T18:00:00+02:00'), day: '2026-07-05', zone: 120 }
+  ]
+
+  const hierarchy = buildJourneyHierarchy(samples, gaz)
+  assert.equal(hierarchy.monthTree.length, 2)
+  assert.ok(hierarchy.placeTree.length >= 2)
+
+  // Verify NCR hub groups multiple sub-places (e.g. New Delhi / Gurugram / Noida) under one metro hub
+  const ncrHub = hierarchy.placeTree.find(h => /delhi/i.test(h.hub))
+  assert.ok(ncrHub, 'Expected Delhi metro hub in placeTree')
+  assert.ok(ncrHub.subs.length >= 2, 'Expected multiple sub-places grouped under Delhi hub')
+
+  const fullStats = computeTravelAnalytics(samples, hierarchy, new Set())
+  assert.equal(fullStats.activeDays, 4)
+  assert.equal(fullStats.longestStreak, 3)
+  assert.equal(fullStats.heatmapCells.length, 365)
+  assert.ok(fullStats.farthest.km > 5000)
+
+  // Untick the Feb 11 Gurugram visit leaf -> verify filtered points & updated analytics
+  const feb11Leaf = hierarchy.leaves.find(l => l.day === '2026-02-11')
+  const excluded = new Set([feb11Leaf.id])
+  const filtered = filterCuratedPoints(samples, hierarchy.pointLeafIds, excluded)
+  assert.equal(filtered.length, 5)
+  assert.ok(filtered.some(p => p.afterTrim === true))
+
+  const curatedStats = computeTravelAnalytics(samples, hierarchy, excluded)
+  assert.equal(curatedStats.activeDays, 3)
+  assert.equal(curatedStats.excludedLeavesCount, 1)
+  assert.equal(curatedStats.keptLeavesCount, hierarchy.leaves.length - 1)
+})
+
+test('multi-page ISO PDF-1.4 report builder writes valid catalog, DCTDecode streams and exact xref offsets', () => {
+  const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9])
+  const pdf = buildPdfFromJpegs([
+    { width: 1600, height: 2263, jpegBytes: fakeJpeg },
+    { width: 1600, height: 2263, jpegBytes: fakeJpeg }
+  ])
+  const text = new TextDecoder('latin1').decode(pdf)
+  assert.ok(text.startsWith('%PDF-1.4\n'))
+  assert.ok(text.includes('/Count 2'))
+  assert.ok(text.includes('/Filter /DCTDecode'))
+  assert.ok(text.endsWith('%%EOF\n'))
+
+  // Verify every xref byte offset points directly to `<id> 0 obj`
+  const xrefIdx = text.indexOf('xref\n')
+  assert.ok(xrefIdx > 0)
+  const xrefLines = text.slice(xrefIdx).split('\n').slice(3, 11) // objects 1..8
+  xrefLines.forEach((line, idx) => {
+    const offset = Number(line.slice(0, 10))
+    const objHeader = `${idx + 1} 0 obj\n`
+    assert.equal(text.slice(offset, offset + objHeader.length), objHeader)
+  })
 })

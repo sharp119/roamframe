@@ -8,10 +8,10 @@ test('all UI references resolve and no third-party scripts are used',()=>{
   const ids=[...html.matchAll(/ id="([^"]+)"/g)].map(m=>m[1])
   assert.equal(new Set(ids).size,ids.length)
   for(const [,id] of read('app.js').matchAll(/\$\('([^']+)'\)/g)){
-    assert.ok(ids.includes(id)||['parser','sample'].includes(id),id)
+    assert.ok(ids.includes(id),id)
   }
   for(const [,target] of html.matchAll(/data-open="(.*?)"/g))assert.ok(ids.includes(target))
-  for(const file of ['index.html','style.css','app.js','worker.js']){
+  for(const file of ['index.html','style.css','app.js','preview.js','record.js','worker.js']){
     assert.doesNotMatch(read(file),/https?:\/\/(?!www.w3.org\/2000\/svg)/)
   }
 })

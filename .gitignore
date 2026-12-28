@@ -24,7 +24,6 @@ private/
 *.jpeg
 *.png
 *.heic
-!public/assets/earth.jpg
 !public/assets/alps.jpg
 !TimelineFilm/demo-map/*.jpg
 *.mp4

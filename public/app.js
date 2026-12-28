@@ -1,35 +1,32 @@
-import {parseTimeline,buildRoute,trimEnds} from './route.js'
+import {parseTimeline,buildRoute,trimEnds,selectedTimeline} from './route.js'
 import {createHero} from './hero.js'
-import {createFilm,distanceText} from './film.js'
-import {recordingType,soundtrack,record} from './record.js'
+import {createPreview} from './preview.js'
+import {soundtrack} from './record.js'
 
 const $=id=>document.getElementById(id)
 const all=selector=>document.querySelectorAll(selector)
 const show=id=>{document.querySelector('dialog[open]')?.close();$(id).showModal()}
 const offline=location.protocol==='file:'
-const standalone=!!document.getElementById('sample')
-const earth=new Image()
-earth.src='assets/earth.jpg'
 const alps=new Image()
 alps.src='assets/alps.jpg'
-const demoData=standalone?Promise.resolve(JSON.parse($('sample').textContent)):fetch('demo.json').then(r=>r.json())
-const localEngine=!standalone&&['127.0.0.1','localhost'].includes(location.hostname)
+const demoData=fetch('demo.json').then(r=>r.json())
+const localEngine=['127.0.0.1','localhost'].includes(location.hostname)
   ?post('renderer').then(r=>r.available).catch(()=>false):false
-const ready=Promise.all([earth.decode(),alps.decode(),demoData,...['Space','Sans','Lora','Mono'].map(f=>document.fonts.load('16px '+f))])
+const ready=Promise.all([alps.decode(),demoData,...['Space','Sans','Lora','Mono'].map(f=>document.fonts.load('16px '+f))])
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
 let hero,flightActive=!reduceMotion,travel=.64
-let originalFile,isDemo,installed=false
-let data,route,render,playing=false,position=0,lastFrame,source,worker,aborter,downloadURL
+let isDemo
+let data,route,playing=false,position=0,lastFrame,source,worker,aborter,downloadURL
 let audioContext,audioBuffer,tracks=[],decoding=0
 const setIcon=(id,active,name)=>{
   $(id).querySelector('use').setAttribute('href',active?'#pause':'#play')
   $(id).setAttribute('aria-label',(active?'Pause ':'Play ')+name)
 }
 
-ready.then(([, ,demo])=>{
+ready.then(([,demo])=>{
   hero=createHero($('earth'),alps,buildRoute(parseTimeline(demo).points))
   hero(travel)
-}).catch(()=>errorBox('Could not load the map. Reopen the standalone file or start the local server.'))
+}).catch(()=>errorBox('Could not load the map. Check the local server and reload.'))
 function flight(active){
   flightActive=active
   setIcon('flight',active,'journey')
@@ -81,9 +78,9 @@ function resetAudio(){
   audioContext?.close();audioContext=null
 }
 function home(){
-  pause();resetAudio()
-  data=route=render=originalFile=null
-  $('preview').width=720
+  pause(false);resetAudio();preview.close();previewReady=false
+  clearTimeout(titleTimer)
+  data=route=project=null
   $('editor').hidden=true;$('landing').hidden=$('strip').hidden=false
   $('title').value='Travels'
   for(const id of ['period','month','stats','rangeHint','detail','empty'])$(id).replaceChildren()
@@ -101,7 +98,7 @@ $('file').onchange=()=>{
 for(const b of all('.demo'))b.onclick=async()=>{
   try{
     const demo=await demoData
-    await loadProject(parseTimeline(demo),true,new File([JSON.stringify(demo)],'demo.json'))
+    await loadProject(parseTimeline(demo),true)
   }catch{errorBox('Could not load the demo. Check the local files.')}
 }
 window.ondragover=e=>{
@@ -119,186 +116,183 @@ function openFile(file){
   if(!file.size||file.size>100*1024**2)return errorBox('Use a nonempty JSON file of up to 100 MB. Try a smaller export on a phone.')
   status('Reading your Timeline','Checking dates and locations on this device…',true)
   try{
-    const url=standalone?URL.createObjectURL(new Blob([$('parser').textContent],{type:'text/javascript'})):'worker.js'
-    worker=standalone?new Worker(url):new Worker(url,{type:'module'})
-    if(standalone)$('status').addEventListener('close',()=>URL.revokeObjectURL(url),{once:true})
+    worker=new Worker('worker.js',{type:'module'})
     worker.onerror=()=>{worker?.terminate();worker=null;errorBox('The file could not be processed. Try a smaller export or another browser.')}
     worker.onmessage=e=>{
       worker?.terminate();worker=null
       if(e.data.error)return errorBox(e.data.error)
-      loadProject(e.data,false,file).catch(()=>errorBox('Could not open this journey. Try a different file.'))
+      loadProject(e.data,false).catch(()=>errorBox('Could not open this journey. Try a different file.'))
     }
     worker.postMessage(file)
   }catch{errorBox('This browser cannot read the file locally. Try Chrome or the local server.')}
 }
 
-async function loadProject(project,demo,file){
+let frameCount=0,fps=30,project,previewReady=false,seekTimer,titleTimer
+const preview=createPreview($('preview'),(size,index)=>{
+  $('loading').hidden=true
+  $('resolution').textContent=size===1080?'1080p · HD':size+'p'
+  if(!previewReady){
+    previewReady=true
+    checkCodec()
+  }
+},e=>{
+  pause(false)
+  previewReady=false
+  $('loading').hidden=$('retry').hidden=false
+  $('empty').textContent=e.message
+  $('resolution').textContent=''
+  checkCodec()
+})
+window.addEventListener('pagehide',()=>preview.close())
+
+async function loadProject(input,demo){
   await ready
   document.querySelector('dialog[open]')?.close()
-  pause();resetAudio();data=project
-  installed=await localEngine
-  originalFile=file;isDemo=demo
+  if(!await localEngine)return errorBox('TimelineFilm is unavailable. Install the Python requirements and start the local server.')
+  if(!demo){
+    const ok=await new Promise(resolve=>{
+      const dialog=$('permission')
+      dialog.returnValue=''
+      $('proceed').onclick=()=>dialog.close('yes')
+      dialog.onclose=()=>resolve(dialog.returnValue==='yes')
+      show('permission')
+    })
+    if(!ok)return
+  }
+  pause(false);resetAudio();data=input;isDemo=demo
   const india=!demo&&data.points.filter(p=>p.lat>6&&p.lat<38&&p.lon>68&&p.lon<98).length>data.points.length*.9
-  $('atlas').value=demo?'alps':india?'india':'world'
-  $('zone').value=demo?60:india?330:-new Date().getTimezoneOffset()
-  $('engine').value=installed?'original':'browser'
-  $('maps').value=demo?'cached':'satellite'
   $('format').value='wide';$('duration').value=demo?'30':'180'
-  $('quality').value='1080'
-  if(demo)$('trim').checked=false
+  $('trim').checked=false
   $('editor').hidden=false;$('strip').hidden=$('landing').hidden=true
   $('source').textContent=demo?'Demo trip':'Your Timeline'
   const months=[...new Set(data.points.map(p=>p.day.slice(0,7)))].sort().reverse()
   const years=[...new Set(months.map(m=>m.slice(0,4)))]
   $('month').replaceChildren(...months.map(m=>new Option(m,m)))
   $('period').replaceChildren(...years.map(y=>new Option(y,y)),new Option('Specific month','month'),new Option('Custom dates','custom'),new Option('All history','all'))
-  const hasYear=years.includes('2026')
-  if(!hasYear)$('period').prepend(new Option('Choose dates…',''))
-  $('period').value=hasYear?'2026':''
   const days=data.points.reduce(([a,b],p)=>[p.day<a?p.day:a,p.day>b?p.day:b],['9999-12-31',''])
-  $('rangeHint').textContent=days.join('  –  ')+(hasYear?'':'. No 2026 data. Try '+years[0]+'.')
+  $('rangeHint').textContent=days.join('  –  ')
   $('from').value=days[0];$('to').value=days[1]
   $('title').value=demo?'Alps':india?'India':'Travels'
   refreshRoute()
   window.scrollTo(0,0)
-  if(render&&!reduceMotion)play()
 }
 
-function original(){
-  return !$('engineBox').hidden && $('engine').value==='original'
-}
 function refreshRoute(){
-  pause()
+  pause(false);preview.close();previewReady=false
+  clearTimeout(titleTimer)
   const period=$('period').value
   $('custom').hidden=period!=='custom';$('monthBox').hidden=period!=='month'
-  render=route=null;position=0;$('engineBox').hidden=true
+  project=route=null
+  $('loading').hidden=false;$('retry').hidden=true
+  $('stats').textContent=$('detail').textContent=$('resolution').textContent=''
   try{
-    if(!period)throw new Error('Choose an available year or date range to preview.')
     const from=$('from').value,to=$('to').value
-    if(period==='custom'&&(!from||!to||from>to))throw new Error('Choose a valid start and end date.')
+    if(period==='custom'&&(!from||!to||from>to))throw Error('Choose a valid start and end date.')
     let samples=data.points.filter(({day})=>period==='all'||(period==='custom'?day>=from&&day<=to:day.startsWith(period==='month'?$('month').value:period)))
-    if($('trim').checked&&samples.length){
+    const observed=samples.filter(p=>!p.estimated)
+    if(observed.length>=2)samples=observed
+    if($('trim').checked){
       samples=trimEnds(samples)
-      if(samples.length<2)throw new Error('Too little movement remains after hiding the ends. Extend the dates or turn off trimming.')
+      if(samples.length<2)throw Error('Too little movement remains after hiding the ends. Extend the dates or turn off trimming.')
     }
     route=buildRoute(samples)
-    let east=-180,west=180
-    for(const p of samples){east=Math.max(east,p.lon);west=Math.min(west,p.lon)}
-    $('engineBox').hidden=!installed||!data.pathYears.includes(period)||$('trim').checked||
-      $('format').value==='square'||east-west>180||samples.some(p=>Math.abs(p.lat)>85.05)
-    if(original()){
-      const start=Date.UTC(+period,0,1)-Number($('zone').value)*60000
-      const end=Date.UTC(+period+1,0,1)-Number($('zone').value)*60000
-      let km=0
-      for(const [a,b,d] of data.activities)km+=d*Math.max(0,Math.min(end,b)-Math.max(start,a))/(b-a)
-      if(km>0){
-        for(const p of route.points)p.km*=km/route.km
-        route.km=km
-      }
-    }
-    $('empty').hidden=true;$('preview').hidden=false
-  }catch(error){
-    $('preview').hidden=true;$('empty').hidden=false
-    $('empty').textContent=error.message
-    $('stats').textContent=$('detail').textContent=''
-  }
-  $('playback').disabled=$('seek').disabled=!route
-  refreshPreview()
-}
-function settings(){
-  const opt={}
-  for(const id of ['format','theme','title','unit','color'])opt[id]=$(id).value
-  for(const id of ['labels','date','distance','glow','fade'])opt[id]=$(id).checked
-  for(const id of ['duration','quality','offset','volume'])opt[id]=Number($(id).value)
-  opt.volume/=100
-  opt.offset=Math.min(Math.max(0,opt.offset),Math.max(0,(audioBuffer?.duration||0)-.01))
-  if(isDemo)opt.alps=alps
-  if(original())Object.assign(opt,{quality:1080,theme:$('maps').value==='grid'?'grid':'atlas',unit:'km',
-    color:'months',labels:true,date:true,distance:true,glow:true})
-  return opt
-}
-function size(canvas,format,side){
-  const long=Math.round(side*16/9)
-  canvas.width=format==='wide'?long:side;canvas.height=format==='tall'?long:side
-}
-function refreshPreview(){
-  pause()
-  $('originalPanel').hidden=!original()
-  $('stylePanel').hidden=$('quality').closest('label').hidden=original()
-  $('title').maxLength=original()?12:48
-  if(route){
     const opt=settings()
-    size($('preview'),opt.format,1080)
+    if(!/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,11}$/.test(opt.title))throw Error('Enter a short title with 1–12 Latin letters or digits.')
+    const selection=selectedTimeline(samples,$('trim').checked?[]:data.activities,period)
+    project={timeline:new Blob([JSON.stringify(selection.timeline)],{type:'application/json'}),
+      year:selection.year,lastYear:selection.lastYear,offset:selection.offset,
+      format:opt.format==='tall'?'vertical':'wide',seconds:opt.duration,title:opt.title,tiles:isDemo?'no':'yes'}
+    fps=opt.format==='tall'?60:30
+    frameCount=fps*opt.duration
+    $('seek').max=frameCount-1
+    position=Math.round((frameCount-1)*.36)
     $('preview').className=opt.format
-    render=createFilm($('preview'),earth,route,opt)
-    $('stats').textContent='≈ '+distanceText(route.km,opt.unit)+'  ·  '+route.days+' recorded day'+(route.days===1?'':'s')+'  ·  '+route.points.length.toLocaleString()+' points'
-    $('detail').textContent=original()?(isDemo?'Preview only. The finished film uses the original camera and distance calculation.':'This is an offline route preview. Export uses the original camera, labels and selected map.'):(route.points.some(p=>p.gap)?'Dashed lines are estimated connections, included in distance. ':'Distance estimated from GPS. ')+
-      (data.skipped||data.removed?'File cleanup skipped '+data.skipped+' invalid or duplicate points and '+data.removed+' spikes.':'')
+    $('spec').textContent=(fps===60?'1080 × 1920':'1920 × 1080')+' · '+fps+' fps · MP4'
+    $('stats').textContent=(selection.km?'':'≈ ')+(selection.km||route.km).toLocaleString('en-US',{maximumFractionDigits:1})+' km  ·  '+route.days+' recorded day'+(route.days===1?'':'s')+'  ·  '+samples.length.toLocaleString()+' points'
+    $('detail').textContent='Opening on a highlight. Play from here or choose From start.'
+    $('empty').textContent='Preparing your journey…'
+    sync()
+    preview.start(formFor('preview'),position)
+  }catch(e){
+    project=null
+    $('spec').textContent=''
+    $('empty').textContent=e.message
   }
-  sync();checkCodec()
+  checkCodec()
+}
+
+function settings(){
+  return {duration:Number($('duration').value),format:$('format').value,title:$('title').value.trim(),
+    offset:Math.min(Math.max(0,Number($('offset').value)),Math.max(0,(audioBuffer?.duration||0)-.01)),
+    fade:$('fade').checked,volume:Number($('volume').value)/100}
+}
+function formFor(kind,start=0){
+  const form=new FormData()
+  for(const [key,value] of Object.entries({...project,kind,start}))form.set(key,value)
+  return form
 }
 function sync(){
-  render?.(position)
-  $('seek').value=position*1000
-  const duration=+$('duration').value
-  $('elapsed').textContent=Math.floor(position*duration)+' / '+duration+' s'
+  $('seek').value=position
+  $('elapsed').textContent=(position/fps).toFixed(1)+' / '+frameCount/fps+' s'
 }
-function pause(){
+function pause(sharpen=true){
+  clearTimeout(seekTimer)
   source?.stop();source=null;playing=false
   setIcon('playback',false,'preview')
+  if(sharpen&&previewReady)preview.show(position,1080)
 }
 function play(){
-  if(!render)return
-  if(position>=1)position=0
+  if(!previewReady)return
+  clearTimeout(seekTimer)
+  if(position>=frameCount-1)position=0
   if(audioBuffer){
     audioContext.resume()
-    source=soundtrack(audioContext,audioBuffer,settings(),position*Number($('duration').value),audioContext.destination)
+    source=soundtrack(audioContext,audioBuffer,settings(),position/fps,audioContext.destination)
   }
+  $('detail').textContent='Pause to inspect a Full HD frame.'
   playing=true;lastFrame=performance.now()
+  playStart=lastFrame-position*1000/fps
   setIcon('playback',true,'preview')
 }
+let playStart
+$('retry').onclick=refreshRoute
+$('restart').onclick=()=>{pause(false);position=0;sync();play()}
 $('playback').onclick=()=>playing?pause():play()
-$('seek').oninput=()=>{pause();position=+$('seek').value/1000;sync()}
-for(const id of ['period','month','from','to','trim'])$(id).onchange=refreshRoute
+$('seek').oninput=()=>{
+  pause(false);position=Number($('seek').value);sync()
+  preview.show(position,360)
+  seekTimer=setTimeout(()=>preview.show(position,1080),300)
+}
+for(const id of ['period','month','from','to','trim','duration'])$(id).onchange=refreshRoute
 $('format').onchange=()=>{
   if(!isDemo)$('duration').value=$('format').value==='tall'?'90':'180'
   refreshRoute()
 }
-$('engine').onchange=$('zone').onchange=refreshRoute
-for(const id of ['maps','duration','unit','labels','date','distance','glow','theme','color','title'])$(id).oninput=refreshPreview
-for(const id of ['volume','fade','offset'])$(id).oninput=pause
-document.onvisibilitychange=()=>{
-  if(!document.hidden)return
-  pause()
-  if(!original())aborter?.abort(new Error('Recording paused when you left the tab. Keep it visible and try again.'))
+$('title').oninput=()=>{
+  pause(false);previewReady=false;checkCodec()
+  clearTimeout(titleTimer);titleTimer=setTimeout(refreshRoute,450)
 }
+for(const id of ['volume','fade','offset'])$(id).oninput=()=>pause()
+document.onvisibilitychange=()=>{if(document.hidden&&playing)pause()}
 function animate(now){
   requestAnimationFrame(animate)
   const elapsed=Math.max(0,now-(lastFrame||0))
-  if(elapsed<(playing&&$('format').value==='tall'?15:31))return
+  if(elapsed<32)return
   lastFrame=now
   if(playing){
-    position=Math.min(1,position+elapsed/(1000*Number($('duration').value)))
+    position=Math.min(frameCount-1,Math.floor((now-playStart)*fps/1000))
     sync()
-    if(position===1)pause()
+    if(position===frameCount-1)pause()
+    else preview.show(position,720)
   }else if(hero&&flightActive&&!$('landing').hidden&&!document.querySelector('dialog[open]')){
     travel=(travel+Math.min(elapsed,100)/40000)%1;hero(travel)
   }
 }
 requestAnimationFrame(animate)
-
 function checkCodec(){
-  if(original()){
-    const tall=$('format').value==='tall',fps=tall?60:30
-    $('spec').textContent=(tall?'1080 × 1920':'1920 × 1080')+' · '+fps+' fps · '+(fps*Number($('duration').value)).toLocaleString()+' frames'
-    const valid=/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,11}$/.test($('title').value.trim())
-    $('codec').textContent=!valid?'Use a short title with 1–12 Latin letters or digits.':'MP4 · Original TimelineFilm renderer'
-    $('export').disabled=!render||!valid||!!$('track').value&&!audioBuffer
-    return
-  }
-  const type=recordingType(!!audioBuffer)
-  $('export').disabled=!render||!type||!!$('track').value&&!audioBuffer
-  $('codec').textContent=type?(type.startsWith('video/mp4')?'MP4':'WebM · MP4 unavailable in this browser')+' · Real-time recording on this device':'Recording unavailable. Try a current Chrome or Safari browser.'
+  $('playback').disabled=$('restart').disabled=$('seek').disabled=!previewReady
+  $('export').disabled=$('clip').disabled=!project||!previewReady||!!$('track').value&&!audioBuffer
+  $('codec').textContent='Rendered on this computer with TimelineFilm'
 }
 function trackList(selected){
   const search=$('search').value.toLowerCase()
@@ -350,19 +344,17 @@ async function chooseTrack(){
   }
   checkCodec()
 }
-async function originalMovie(opt,signal){
-  const body=new FormData()
-  const map=$('maps').value
-  for(const [k,v] of Object.entries({timeline:originalFile,year:$('period').value,atlas:$('atlas').value,
-    format:opt.format==='tall'?'vertical':'wide',title:opt.title.trim(),map,seconds:opt.duration,
-    offset:$('zone').value,tiles:map==='satellite'?'yes':'no'}))body.set(k,v)
+async function originalMovie(opt,signal,clip){
+  const start=clip?Math.min(position,frameCount-5*fps):0
+  const body=formFor(clip?'clip':'film',start)
   if(audioBuffer){
     const ctx=new OfflineAudioContext(2,opt.duration*48000,48000)
     soundtrack(ctx,audioBuffer,opt,0,ctx.destination)
     const mix=await ctx.startRendering()
-    const pcm=new Int16Array(mix.length*2)
+    const frames=clip?5*48000:mix.length
+    const pcm=new Int16Array(frames*2)
     for(let channel=0;channel<2;channel++){
-      const samples=mix.getChannelData(channel)
+      const samples=mix.getChannelData(channel).subarray(Math.round(start*48000/fps),Math.round(start*48000/fps)+frames)
       for(let i=0;i<samples.length;i++)pcm[i*2+channel]=Math.max(-1,Math.min(1,samples[i]))*32767
     }
     body.set('audio',new Blob([pcm]),'mix.pcm')
@@ -389,38 +381,21 @@ async function originalMovie(opt,signal){
     }
     if(i<value.length)chunks.push(value.subarray(i))
   }
-  if(!video||!chunks.length)throw new Error(map==='cached'
-    ?'Could not render from the local cache. Try Satellite for missing tiles or use Offline grid.'
-    :'Could not render this year. Check the recorded locations or try the offline grid.')
+  if(!video||!chunks.length)throw Error('Rendering failed. Check map coverage and try a shorter date range.')
   return new Blob(chunks,{type:'video/mp4'})
 }
-$('export').onclick=()=>{
-  if(!render||aborter)return
-  pause()
-  if(!original())return exportFilm()
-  if(!$('zone').checkValidity()||!$('zone').value)return errorBox('Choose a UTC offset between −840 and 840 minutes.')
-  $('tilesNotice').hidden=$('maps').value!=='satellite'
-  show('permission')
-}
-$('proceed').onclick=()=>{$('permission').close();exportFilm()}
-async function exportFilm(){
+$('clip').onclick=()=>exportFilm(true)
+$('export').onclick=()=>exportFilm(false)
+async function exportFilm(clip){
+  if(!project||aborter)return
+  pause(false)
   const job=aborter=new AbortController()
-  const opt=settings()
   try{
-    let blob
-    if(original()){
-      status('Rendering your film','Planning the journey on this computer…',true)
-      blob=await originalMovie(opt,job.signal)
-    }else{
-      status('Recording your film','Keep this tab visible for '+opt.duration+' seconds.',true)
-      const canvas=document.createElement('canvas')
-      size(canvas,opt.format,opt.quality)
-      const draw=createFilm(canvas,earth,route,opt)
-      blob=await record(canvas,draw,opt,audioContext,audioBuffer,job.signal,value=>{$('progress').value=value})
-    }
+    status(clip?'Preparing your five-second preview':'Rendering your film','Preparing the selected frames…',true)
+    const blob=await originalMovie(settings(),job.signal,clip)
     if(job.signal.aborted)return
-    const name='Roamframe.'+(blob.type==='video/mp4'?'mp4':'webm')
-    status('Your film is ready','Save a copy before closing. Check the video for sensitive places before sharing.')
+    const name=clip?'Roamframe-preview.mp4':'Roamframe.mp4'
+    status(clip?'Full HD preview':'Your film is ready',clip?'Five seconds at export quality, including your audio mix.':'Check the video for sensitive places before sharing.')
     downloadURL=URL.createObjectURL(blob)
     $('movie').src=downloadURL;$('movie').hidden=false
     $('download').href=downloadURL;$('download').download=name;$('download').hidden=false
@@ -432,7 +407,7 @@ async function exportFilm(){
       })
     }
   }catch(error){
-    if(error.name!=='AbortError')errorBox(error.message||'Try a shorter film at 720p.')
+    if(error.name!=='AbortError')errorBox(error.message||'Try a shorter date range.')
   }finally{aborter=null}
 }
 

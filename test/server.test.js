@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { PassThrough, Readable } from 'node:stream'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { localServer } from '../server.js'
@@ -114,4 +114,56 @@ test('local rendering requires the editor origin and explicit renderer header', 
   assert.equal((await post('render',{}, {'x-roamframe':'original',origin:'https://example.org'})).status,403)
   const capability=await post('renderer')
   assert.equal(typeof (await capability.json()).available,'boolean')
+})
+
+test('live TimelineFilm preview serves JPEG frames and cleans temporary folder on close', async t=>{
+  const {get,post,temp}=fixture(t)
+  const {available}=await (await post('renderer')).json()
+  if(!available)return
+  const demo=readFileSync(new URL('../public/demo.json',import.meta.url))
+  const form=new FormData()
+  form.set('timeline',new Blob([demo],{type:'application/json'}),'demo.json')
+  form.set('format','wide')
+  form.set('year','2026')
+  form.set('lastYear','2026')
+  form.set('offset','60')
+  form.set('seconds','30')
+  form.set('title','Alps')
+  form.set('tiles','no')
+  form.set('kind','preview')
+  form.set('start','0')
+  const encoded=new Response(form)
+  const body=Buffer.from(await encoded.arrayBuffer())
+  const open=await get('/api/render',{
+    method:'POST',
+    body,
+    headers:{
+      'content-type':encoded.headers.get('content-type'),
+      'content-length':String(body.length),
+      'x-roamframe':'original',
+      origin:'http://127.0.0.1:4173'
+    }
+  })
+  assert.equal(open.status,200)
+  const {id}=await open.json()
+  assert.ok(id)
+
+  const frameRes=await get('/api/frame',{
+    method:'POST',
+    headers:{'x-roamframe':'original','x-preview':id,'x-frame':'120','x-size':'360',origin:'http://127.0.0.1:4173'}
+  })
+  assert.equal(frameRes.status,200)
+  assert.equal(frameRes.headers.get('content-type'),'image/jpeg')
+  const jpg=new Uint8Array(await frameRes.arrayBuffer())
+  assert.equal(jpg[0],0xff)
+  assert.equal(jpg[1],0xd8)
+
+  const closeRes=await get('/api/frame',{
+    method:'POST',
+    headers:{'x-roamframe':'original','x-preview':id,'x-frame':'-1','x-size':'360',origin:'http://127.0.0.1:4173'}
+  })
+  assert.equal(closeRes.status,200)
+  await new Promise(r=>setTimeout(r,80))
+  const localFiles=readdirSync(join(temp,'.local'))
+  assert.ok(!localFiles.some(name=>name.startsWith('film-')))
 })

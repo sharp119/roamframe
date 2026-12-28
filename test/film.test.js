@@ -1,41 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-import {plan,distanceText} from '../public/film.js'
-import {buildRoute,parseTimeline} from '../public/route.js'
-import {record,recordingType,soundtrack} from '../public/record.js'
+import {soundtrack} from '../public/record.js'
+import {alpsXY} from '../public/hero.js'
+import {createPreview} from '../public/preview.js'
 
-const demo=buildRoute(parseTimeline(JSON.parse(readFileSync(new URL('../public/demo.json',import.meta.url)))).points)
-const journey=coordinates=>buildRoute(coordinates.map(([lat,lon],i)=>({lat,lon,t:3600000*i,day:'2026-01-01'})))
-test('eastbound and westbound crossings stay near the date line',()=>{
-  for(const sign of [1,-1]){
-    const {path}=plan(journey([[40,179*sign],[40,-179*sign]]),1)
-    assert.ok(Math.abs(path.at(-1).x-path[0].x)<2.1)
-  }
-})
-for(const aspect of [16/9,1,9/16]){
-  test('dot remains visible and final view includes every leg at aspect '+aspect,()=>{
-    for(const route of [demo,journey([[89.9,0],[85.8,120]]),journey([[0,0],[0,.0001]]),journey([[-30,151],[21,-160],[48,-122],[20,-100],[22,143]])]){
-      const {frame,path}=plan(route,aspect)
-      let km=0
-      for(let j=0;j<=500;j++){
-        const {tip,x,y,view}=frame(j/500)
-        assert.ok(view>0&&Number.isFinite(view))
-        assert.ok(Math.abs(tip.x-x)/view<.42)
-        assert.ok(Math.abs(tip.y-y)*aspect/view<.3)
-        assert.ok(tip.km>=km)
-        km=tip.km
-      }
-      assert.ok(Math.abs(km-route.km)<.00001)
-      const {x,y,view}=frame(1)
-      assert.ok(path.every(p=>Math.abs(p.x-x)/view<.41&&Math.abs(p.y-y)*aspect/view<.29))
-    }
-  })
-}
-test('units change display only',()=>{
-  assert.match(distanceText(1.609344,'mi'),/^1 mi$/)
-  assert.match(distanceText(100,'km'),/^100 km$/)
-})
 test('music loops from the chosen point and fades to silence',()=>{
   const events=[]
   const gain={setValueAtTime:(...a)=>events.push(a),linearRampToValueAtTime:(...a)=>events.push(a)}
@@ -45,40 +13,54 @@ test('music loops from the chosen point and fades to silence',()=>{
   assert.equal(source.loop,true)
   assert.deepEqual(events.at(-2),[0,13])
   assert.deepEqual(events.at(-1),[1,2,12])
-})
-test('recording unavailable on unsupported platforms',async()=>{
-  assert.equal(recordingType(false),'')
-  await assert.rejects(record(null,null,null,null,null),/unavailable/)
+  assert.equal(soundtrack(context,null,{duration:15},0,{}),undefined)
 })
 
-test('cancel releases the recording stream and rejects incomplete video',async t=>{
-  class Recorder{
-    static isTypeSupported(type){return type.startsWith('video/webm')}
-    start(){this.state='recording'}
-    stop(){this.state='inactive';this.onstop()}
-  }
-  let stopped=false,frameCancelled=false
-  const stream={getTracks:()=>[{stop(){stopped=true}}]}
-  class Canvas{captureStream(){return stream}}
-  const shim={MediaRecorder:Recorder,HTMLCanvasElement:Canvas,requestAnimationFrame:()=>1,cancelAnimationFrame:()=>{frameCancelled=true}}
-  Object.assign(globalThis,shim)
-  t.after(()=>{for(const key in shim)delete globalThis[key]})
-  assert.match(recordingType(true),/^video\/webm/)
-  const job=new AbortController()
-  const pending=record(new Canvas(),()=>{},{quality:720},null,null,job.signal,()=>{})
-  job.abort()
-  await assert.rejects(pending,{name:'AbortError'})
-  assert.ok(stopped&&frameCancelled)
+test('landing Alps projection places Milan and Innsbruck inside mosaic bounds',()=>{
+  const [mx,my]=alpsXY(45.46,9.19)
+  const [ix,iy]=alpsXY(47.27,11.40)
+  assert.ok(mx>0&&mx<12&&my>0&&my<9)
+  assert.ok(ix>mx&&iy<my)
 })
 
-test('the annual camera visits every demo month and retains dense tracks',()=>{
-  for(const [aspect,duration,fps] of [[16/9,180,30],[9/16,90,60]]){
-    const {frame}=plan(demo,aspect,duration)
-    const shown=new Set()
-    for(let i=0;i<duration*fps;i++)shown.add(frame(i/(duration*fps)).tip.day.slice(5,7))
-    assert.equal(shown.size,12)
-    assert.equal(frame(1).end,1)
+test('preview session streams frames, coalesces seeks and sends close signal',async t=>{
+  const calls=[]
+  const origFetch=globalThis.fetch
+  const origCreate=URL.createObjectURL
+  const origRevoke=URL.revokeObjectURL
+  const revoked=[]
+  globalThis.URL.createObjectURL=()=>'blob:frame-'+calls.length
+  globalThis.URL.revokeObjectURL=u=>revoked.push(u)
+  globalThis.fetch=async(url,opts={})=>{
+    calls.push({url,headers:opts.headers})
+    if(url==='/api/render')return new Response(JSON.stringify({id:'session-1'}),{status:200})
+    const frame=Number(opts.headers['x-frame'])
+    if(frame===-1)return new Response(JSON.stringify({closed:true}),{status:200})
+    return new Response(new Uint8Array([0xff,0xd8,0xff,0xd9]),{status:200,headers:{'content-type':'image/jpeg'}})
   }
-  const dense=journey(Array.from({length:20001},(_,i)=>[45,10+i*.00001]))
-  assert.equal(plan(dense,16/9,180).path.length,20001)
+  t.after(()=>{
+    globalThis.fetch=origFetch
+    globalThis.URL.createObjectURL=origCreate
+    globalThis.URL.revokeObjectURL=origRevoke
+  })
+
+  const image={hidden:true,src:'',removeAttribute(k){if(k==='src')this.src=''}}
+  const shown=[]
+  const errors=[]
+  const preview=createPreview(image,(size,index)=>shown.push([size,index]),e=>errors.push(e))
+
+  await preview.start(new FormData(),42)
+  await new Promise(r=>setTimeout(r,15))
+  assert.equal(errors.length,0)
+  assert.deepEqual(shown[0],[1080,42])
+  assert.equal(image.hidden,false)
+
+  await preview.show(100,360)
+  await new Promise(r=>setTimeout(r,15))
+  assert.deepEqual(shown.at(-1),[360,100])
+
+  preview.close()
+  assert.equal(image.hidden,true)
+  assert.equal(calls.at(-1).headers['x-frame'],'-1')
+  assert.ok(revoked.length>=1)
 })

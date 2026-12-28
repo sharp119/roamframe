@@ -32,9 +32,30 @@ class Demo(unittest.TestCase):
     def test_distant_stops_have_offline_names(self):
         from route import journey_places, project
         from types import SimpleNamespace
-        track = SimpleNamespace(pt=np.array([project(37.2707, -79.9414), project(46.87, -113.99)]))
-        names = {row[0] for row in journey_places(track, HERE)}
+        home = np.repeat([project(28.6139, 77.2090)], 5000, axis=0)
+        brief_trips = np.array([project(37.2707, -79.9414), project(46.87, -113.99)])
+        track = SimpleNamespace(pt=np.vstack((home, brief_trips)))
+        selected = journey_places(track, HERE)
+        names = {row[0] for row in selected}
+        ranks = {row[0]: row[2] for row in selected}
         self.assertTrue({"Roanoke", "Missoula"} <= names)
+        self.assertLessEqual(ranks["Roanoke"], 1)
+        self.assertLessEqual(ranks["Missoula"], 1)
+
+    def test_demo_frame_renders_with_auto_places(self):
+        import argparse
+        import draw
+        from route import journey_places
+        trip = prepare(read_export(HERE.parent / 'public/demo.json', 2026, 60))
+        frames = plan(trip, False, 30, 30)
+        places = journey_places(trip, HERE)
+        cfg = argparse.Namespace(
+            portrait=False, fps=30, title='Alps', year=2026, scale=1.0,
+            map='cached', cache=HERE / 'demo-map', zoom=9, tile_limit=100, preview=True
+        )
+        draw.setup(cfg, trip, frames, places)
+        pixels = draw.render(320)
+        self.assertEqual(pixels.shape, (1080, 1920, 4))
 
     def test_clip_uses_full_plan_indices(self):
         from timeline import frame_range

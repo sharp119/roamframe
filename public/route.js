@@ -73,7 +73,7 @@ export function parseTimeline(data) {
     }
     if (fixes.length >= MAX_POINTS) throw new Error('Over 500,000 points. Try a smaller Timeline export.')
     const day = new Date(local).toISOString().slice(0, 10)
-    fixes.push({lat, lon, t, day, estimated, flight: false})
+    fixes.push({lat, lon, t, day, zone:offset, estimated, flight: false})
     if (!estimated) observations++
   }
 
@@ -93,7 +93,7 @@ export function parseTimeline(data) {
     if (row?.activity) {
       const activity = row.activity
       const km = Number(activity.distanceMeters) / 1000
-      if (km > 0 && Number.isFinite(km) && start.t < end.t) activities.push([start.t,end.t,km])
+      if (km > 0 && Number.isFinite(km) && start.t < end.t) activities.push([start.t,end.t,km,activity.topCandidate?.type||''])
       const type = activity.topCandidate?.type
       if (typeof type === 'string' && /flight|flying|airplane/i.test(type) && start.t < end.t) {
         flights.push([start.t, end.t])
@@ -193,4 +193,30 @@ export function trimEnds(samples) {
     hidden=false
   }
   return visible
+}
+
+// Only selected samples and motion totals go to the local renderer. Exclude account
+// data, place identifiers, private extra fields and any trimmed observations.
+export function selectedTimeline(samples,activities,period){
+  const first=samples[0],last=samples.at(-1)
+  const offset=Math.round((Date.parse(first.day)-first.t)/60000)
+  const zone=first.zone??Math.max(-840,Math.min(840,offset))
+  const year=Number(first.day.slice(0,4)),lastYear=Number(last.day.slice(0,4))
+  const annual=/^\d{4}$/.test(period)
+  const start=annual?Date.UTC(year,0,1)-zone*60000:first.t
+  const end=annual?Date.UTC(year+1,0,1)-zone*60000:last.t
+  const iso=t=>new Date(t).toISOString()
+  const semanticSegments=[{timelinePath:samples.map(p=>({
+    point:p.lat.toFixed(7)+', '+p.lon.toFixed(7),time:iso(p.t)
+  }))}]
+  let km=0
+  for(const [a,b,d,type] of activities){
+    const left=Math.max(start,a),right=Math.min(end,b)
+    if(left>=right)continue
+    const amount=d*(right-left)/(b-a)
+    km+=amount
+    semanticSegments.push({startTime:iso(left),endTime:iso(right),
+      activity:{distanceMeters:1000*amount,topCandidate:{type:type==='FLYING'||type==='IN_TRAIN'?type:''}}})
+  }
+  return {timeline:{semanticSegments},year,lastYear,offset:zone,km}
 }

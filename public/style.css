@@ -227,3 +227,37 @@ h1{font-size:49px}
 #editor select{overflow:hidden;text-overflow:ellipsis}
 #editor .timeline input{flex:1}
 #editor .monitor{align-self:start}
+
+/* Timeline import and film review */
+#guide{width:min(540px,95vw);padding:30px}
+.steps{padding:0;list-style:none;counter-reset:step}
+.steps li{position:relative;counter-increment:step;padding:0 0 18px 48px;margin:0}
+.steps li:last-child{padding-bottom:0}
+.steps li::before{content:counter(step);position:absolute;left:0;top:0;border:1px solid #8ff3db70;border-radius:50%;background:#0f2425;width:31px;height:31px;text-align:center;font:15px/31px var(--mono);color:var(--accent)}
+.steps li:not(:last-child)::after{content:"";width:1px;position:absolute;background:#8ff3db54;top:34px;bottom:2px;left:16px}
+.steps strong,.steps span{display:block}
+.steps strong{color:var(--ink);font:16px/1.45 Sans,sans-serif}
+.steps span{font-size:14px;line-height:1.45;margin-top:3px}
+.tabs [aria-pressed=true],#resolution{color:var(--accent)}
+#screen{position:relative;min-height:220px;background:#061017}
+#screen:has(.tall){min-height:min(55vh,640px)}
+#loading{display:grid;justify-items:center;gap:15px;padding:24px;text-align:center}
+#loading:not(:has(#retry:not([hidden])))::before{content:"";width:36px;height:36px;background:center/contain no-repeat url(icon.svg);animation:spin 4s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#loading::before{animation:none!important}}
+#empty{padding:0;color:var(--muted)}
+.tools{display:flex;align-items:center;gap:16px;margin:0 0 20px;flex-wrap:wrap}
+#resolution{font:12px var(--mono)}
+#clip{margin-left:auto;min-height:39px;padding:0 16px;font-size:14px}
+#clip svg{width:15px}
+#spec{font:13px var(--mono);margin-bottom:18px;color:var(--accent)}
+@media(max-width:600px){
+ #guide{padding:24px 18px}
+ #guide h2{font-size:28px}
+ .tabs{gap:15px;margin:14px 0}
+ .steps li{padding-left:42px}
+ .tools{gap:8px}
+ #restart,#clip{font-size:12px}
+ #clip{padding:0 10px}
+ #resolution{font-size:10px}
+}

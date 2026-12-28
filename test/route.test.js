@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {parseTimeline, buildRoute, trimEnds} from '../public/route.js'
+import {parseTimeline, buildRoute, trimEnds, selectedTimeline} from '../public/route.js'
 
 const startTime = '2025-12-31T23:55:00+05:45'
 const endTime = '2026-01-01T00:10:00+05:45'
@@ -124,4 +124,27 @@ test('trim removes repeated visits near either end and marks the new inferred sp
   assert.equal(buildRoute(visible).points[1].gap,true)
   assert.equal(samples[4].afterTrim,undefined)
   assert.deepEqual(trimEnds(samples.slice(0,2)),[])
+})
+
+test('selectedTimeline strips extra metadata and proportions overlapping activities',()=>{
+  const parsed=parseTimeline({
+    semanticSegments:[
+      {timelinePath:[
+        {point:'45.4642°, 9.1900°',time:'2026-05-10T08:00:00+02:00'},
+        {point:'47.3769°, 8.5417°',time:'2026-05-10T12:00:00+02:00'}
+      ]},
+      {
+        startTime:'2026-05-10T08:00:00+02:00',
+        endTime:'2026-05-10T12:00:00+02:00',
+        activity:{distanceMeters:280000,topCandidate:{type:'IN_TRAIN'}}
+      }
+    ]
+  })
+  const out=selectedTimeline(parsed.points,parsed.activities,'2026')
+  assert.equal(out.year,2026)
+  assert.equal(out.lastYear,2026)
+  assert.equal(out.offset,120)
+  assert.equal(Math.round(out.km),280)
+  assert.equal(out.timeline.semanticSegments.length,2)
+  assert.equal(out.timeline.semanticSegments[1].activity.topCandidate.type,'IN_TRAIN')
 })

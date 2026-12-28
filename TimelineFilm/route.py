@@ -284,22 +284,11 @@ def chapters(plan, loc, fps):
         return [(0, "On the move")]
     points = np.array([row[1] for row in loc])
     names = [row[0] for row in loc]
-    areas = {
-        "Delhi": ("Delhi NCR", 38),
-        "Siliguri": ("North Bengal", 28),
-        "Srinagar": ("Kashmir Valley", 47),
-        "Udhampur": ("Jammu region", 40),
-    }
-    anchors = [(i, *areas[n]) for i, n in enumerate(names) if n in areas]
     raw = []
     for p in plan.path:
         d = np.linalg.norm(points - p, axis=1) / np.cosh(p[1] / R)
         index = np.argmin(d)
-        name = names[index] if d[index] < 22 else "On the move"
-        for j, label, rad in anchors:
-            if d[j] < rad:
-                name = label
-                break
+        name = names[index] if d[index] < 28 else "On the move"
         raw.append(name)
     runs = []
     i = 0
@@ -324,18 +313,16 @@ def chapters(plan, loc, fps):
             add(prev, "On the move")
         add(i if out else 0, name)
         prev = j
-    short = {region: town for town, (region, _) in areas.items()}
-    short["Jammu region"] = "Jammu"
     for j in range(1, len(out) - 1):
         frame, name = out[j]
         a, b = out[j - 1][1], out[j + 1][1]
         if name == "On the move" and a != b:
-            out[j] = (frame, f"{short.get(a, a)} to {short.get(b, b)}")
+            out[j] = (frame, f"{a} to {b}")
     return out
 
 
 def journey_places(route, directory):
-    """Use only cities close to this route. Keep the curated anchors and avoid label floods."""
+    """Select places across every visited region without letting dense home clusters crowd out brief distant trips."""
     from scipy.spatial import cKDTree
 
     directory = Path(directory)
@@ -346,42 +333,69 @@ def journey_places(route, directory):
     xy[:, 1] += WORLD
     # Periodic east/west distance also covers a path crossing the international date line.
     tree = cKDTree(xy, boxsize=[WORLD, 0])
-    step = max(1, len(route.pt) // 15000)
-    points = np.vstack((route.pt[::step], route.pt[-1]))
+    # Collapse repeated stationary fixes into 2 km cells so sparse distant stops are never skipped or drowned out.
+    cells = np.round(route.pt / 2.0).astype(np.int64)
+    _, first_idx, counts = np.unique(cells, axis=0, return_index=True, return_counts=True)
+    order = np.argsort(first_idx)
+    points = route.pt[first_idx[order]]
+    weights = 1.0 + np.log2(counts[order])
+    if len(points) > 15000:
+        step = math.ceil(len(points) / 15000)
+        points, weights = points[::step], weights[::step]
     query = points + [0, WORLD]
     query[:, 0] %= WORLD
-    distances, ids = tree.query(query, k=4)
+    distances, ids = tree.query(query, k=8)
     distances /= np.cosh(points[:, 1:2] / R)
     scores = {}
-    for row, (indices, ranges) in enumerate(zip(ids, distances)):
+    region_best = {}
+    regions = np.floor(points / 45.0).astype(np.int64)
+    for row, (indices, ranges, w) in enumerate(zip(ids, distances, weights)):
+        reg = (int(regions[row, 0]), int(regions[row, 1]))
         for j, (idx, distance) in enumerate(zip(indices, ranges)):
             if distance > 35:
                 continue
+            rank = cities[idx][2]
             shift = round((points[row, 0] - cities[idx][1][0]) / WORLD)
             key = (idx, shift)
-            # A nearby stop matters even if its town has a small population.
-            scores[key] = scores.get(key, 0) + (5 if j == 0 else 1) / (1 + distance)
-    result = []
-    # Include isolated destinations even if a home city dominates the sample count.
-    for row in np.linspace(0, len(points)-1, min(len(points), 40), dtype=int):
-        if distances[row, 0] < 22:
-            idx = ids[row, 0]
-            key = (idx, round((points[row, 0] - cities[idx][1][0]) / WORLD))
-            scores[key] += 100
+            prominence = 1.0 + 0.28 * (4 - rank)
+            gain = w * prominence * (4.0 if j == 0 else 1.2) / (1.5 + distance)
+            scores[key] = scores.get(key, 0.0) + gain
+            if distance < 30:
+                closeness = prominence / (1.0 + distance)
+                prev = region_best.get(reg)
+                if prev is None or closeness > prev[0]:
+                    region_best[reg] = (closeness, key)
+    # Guarantee every visited 45 km region gets at least one anchor label regardless of dwell duration.
+    for _, key in region_best.values():
+        scores[key] = scores.get(key, 0.0) + 250.0
+    result, deferred, anchors = [], [], []
     for idx, shift in sorted(scores, key=scores.get, reverse=True):
         name, point, rank = cities[idx]
         point = point + [shift * WORLD, 0]
-        if any(name.lower() == n.lower() and np.linalg.norm(point-p) < 20 for n,p,_ in result):
+        if any(name.lower() == n.lower() and np.linalg.norm(point - p) < 25 for n, p, _ in result + deferred):
             continue
-        result.append((name, point, min(rank, 2)))
-        if len(result) >= 85:
+        nearby = sum(1 for _, p, _ in result if np.linalg.norm(point - p) < 22)
+        if nearby >= 2:
+            deferred.append((name, point, min(rank, 2)))
+            continue
+        far_anchor = all(np.linalg.norm(point - p) >= 120 for p in anchors)
+        eff_rank = min(rank, 1 if far_anchor else 2)
+        if eff_rank <= 1:
+            anchors.append(point)
+        result.append((name, point, eff_rank))
+        if len(result) >= 95:
             break
+    for item in deferred:
+        if len(result) >= 95:
+            break
+        result.append(item)
     # Keep large surrounding cities for visual context, independently of the nearest stops.
-    seen = {name for name, _, _ in result}
-    lo, hi = route.pt.min(axis=0)-220, route.pt.max(axis=0)+220
+    seen = {name.lower() for name, _, _ in result}
+    lo, hi = route.pt.min(axis=0) - 220, route.pt.max(axis=0) + 220
     for name, point, rank in known:
-        if name not in seen and rank < 3 and np.all(point >= lo) and np.all(point <= hi):
+        if name.lower() not in seen and rank < 3 and np.all(point >= lo) and np.all(point <= hi):
             result.append((name, point, rank))
-            if len(result) >= 120:
+            seen.add(name.lower())
+            if len(result) >= 125:
                 break
     return result

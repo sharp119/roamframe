@@ -93,9 +93,20 @@ def grad(y1, y2, vals):
 
 
 def setup(config, route, plan, places):
-    global dates, t, tx, k, path, cam, width, z, chap, W, H, F, c, arr, surface, layers, pv, months, days, chapteridx, calendarstart, history, allxy, fulltick, loc, year, title, period
+    global dates, t, tx, k, path, cam, width, z, chap, W, H, F, c, arr, surface, layers, pv, months, days, chapteridx, calendarstart, history, allxy, fulltick, loc, loc_sides, year, title, period
     pv = config.portrait
     loc = places
+    loc_sides = []
+    for idx, (_, p, _) in enumerate(loc):
+        below, dx = False, 0.0
+        for _, q, _ in loc[:idx]:
+            dy_km, dx_km = p[1] - q[1], p[0] - q[0]
+            if -5 <= dy_km < 65 and abs(dx_km) < 95:
+                below = True
+                break
+            if abs(dy_km) < 35 and 0 < abs(dx_km) < 95 and dx == 0.0:
+                dx = 0.28 if dx_km > 0 else -0.28
+        loc_sides.append((below, dx))
     W, H = (1080, 1920) if pv else (1920, 1080)
     F = config.fps
     title = config.title.upper()
@@ -238,7 +249,7 @@ def orb(i, tip, col):
 
 def labels(i, sc, ctr, tip):
     used = []
-    for name, p, rank in loc:
+    for (name, p, rank), (below, shift_x) in zip(loc, loc_sides):
         x, y = (p - cam[i]) * sc + ctr
         if x < 0 or y < 0 or x > W or y > H:
             continue
@@ -246,34 +257,11 @@ def labels(i, sc, ctr, tip):
         if pv and z[i] > 0.01:
             fs = round(fs * (1 - 0.13 * z[i]))
         tw = font(0, fs).measureText(name)
-        # Keep the lettering away from the marker and the date and distance.
-        yy = y - 19
-        if name == "Delhi":
-            yy = y - 47
-        if name == "Siliguri":
-            yy = y - 40
-        if name in (
-            "Lucknow",
-            "Varanasi",
-            "Patna",
-            "Kanpur",
-            "Prayagraj",
-            "Gurugram",
-            "Faridabad",
-        ):
-            yy = y + fs + 14
-        if name == "Jammu":
-            x -= tw * 0.67
-        if name == "Srinagar":
-            x += tw * 0.29
-            yy += z[i] * 14
-        if name == "Delhi":
-            x -= tw * 0.23
-        if name == "Siliguri" and z[i] > 0.1:
-            x -= z[i] * tw * 0.24
-        # If the marker covers the label, try the other side before fading it out.
-        if abs(x-tip[0]) < tw/2+34 and abs(yy-fs*.34-tip[1]) < fs*.42+36:
-            yy = y+fs+40 if y >= tip[1] else y-50
+        x += shift_x * tw
+        yy = (y + fs + 16) if below else (y - 19)
+        # If the marker covers the label, flip to the opposite vertical side before fading it out.
+        if abs(x - tip[0]) < tw / 2 + 34 and abs(yy - fs * 0.34 - tip[1]) < fs * 0.42 + 36:
+            yy = (y - 22) if below else (y + fs + 38 if y >= tip[1] else y - 50)
         a = ease((min(x - tw / 2, W - x - tw / 2) - 12) / 65) * ease(
             (min(yy - (410 if pv else 135), (H - 475 if pv else H - 246) - yy)) / 62
         )

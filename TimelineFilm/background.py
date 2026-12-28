@@ -159,10 +159,18 @@ class Map:
         file = self.file(key)
         if self.mode == "cached" and not file.is_file():
             file = Path(__file__).with_name("demo-map") / file.name
+        if not file.is_file() and getattr(self, "live", False) and key not in self.missing and self.limit > 0:
+            self.limit -= 1
+            if not self.fetch(key):
+                self.missing.add(key)
         im = decode(file.read_bytes()) if file.is_file() else None
         if im is None:
             self.missing.add(key)
             if not z:
+                if getattr(self, "live", False):
+                    s = sk.Surface(256, 256)
+                    s.getCanvas().clear(0xFF0D2231)
+                    return s.makeImageSnapshot()
                 raise ValueError(
                     "Insufficient cached satellite coverage. Use --map satellite online or --map grid offline."
                 )
@@ -205,9 +213,12 @@ class Map:
                     c.drawLine(0, y, w, y, pen)
             return
         if self.live:
-            pending = [(z, x % (1 << z), y) for z, _ in self.levels(width)
-                       for _, x, y in tiles(center, width, self.aspect, z)]
-            pending = [key for key in pending if not self.file(key).is_file() and key not in self.missing]
+            wanted = list(dict.fromkeys(
+                (z, x % (1 << z), y)
+                for z, _ in self.levels(width)
+                for _, x, y in tiles(center, width, self.aspect, z)
+            ))
+            pending = [key for key in wanted if not self.file(key).is_file() and key not in self.missing]
             if len(pending) > self.limit:
                 raise ValueError("Tile limit reached")
             self.limit -= len(pending)

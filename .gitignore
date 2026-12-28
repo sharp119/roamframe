@@ -57,3 +57,12 @@ node_modules/
 .idea/
 .vscode/
 !TimelineFilm/cities.csv
+
+# Private planning, cost, deployment and agent notes
+AGENTS.md
+COSTS.md
+DEPLOYMENT.md
+IDEAS.md
+RESEARCH.md
+ROADMAP.md
+TEST_REPORT.md

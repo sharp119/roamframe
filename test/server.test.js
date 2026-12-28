@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { localServer } from '../server.js'
 
-function fixture(t) {
+function fixture(t, lanAddresses = []) {
   const temp = mkdtempSync(join(tmpdir(), 'timeline-test-'))
   const root = join(temp, 'public')
   const directory = join(temp, '.local')
@@ -17,7 +17,7 @@ function fixture(t) {
   let app
   function start() {
     app?.emit('close')
-    app = localServer({ root, directory, now: () => time })
+    app = localServer({ root, directory, lanAddresses, now: () => time })
   }
   t.after(() => {
     app?.emit('close')
@@ -27,7 +27,7 @@ function fixture(t) {
   // Dispatch the Node request event directly, so tests need no network permissions.
   function request(path, options = {}) {
     const req = Object.assign(Readable.from([options.body || '']), {
-      method: options.method || 'GET', url: path, socket: { localPort: 4173 },
+      method: options.method || 'GET', url: path, socket: { localPort: 4173, localAddress: options.localAddress ?? '127.0.0.1' },
       headers: { host: '127.0.0.1:4173', ...options.headers }
     })
     const res = new PassThrough()
@@ -106,4 +106,17 @@ test('sign-up requests are limited independently from visits and reset after one
   assert.equal((await post('visit')).status, 200)
   advance(1)
   assert.equal((await post('subscribe')).status, 400)
+})
+
+test('phone preview is opt-in, serves static assets and keeps APIs on loopback', async t => {
+  const localAddress = '192.168.1.23'
+  const headers = { host: localAddress + ':4173' }
+  const phone = { localAddress, headers }
+  assert.equal((await fixture(t).get('/', phone)).status, 403)
+  const { get } = fixture(t, [localAddress])
+  assert.equal(await (await get('/', phone)).text(), 'Test page')
+  assert.equal((await get('/', { localAddress })).status, 403)
+  assert.equal((await get('/', { headers })).status, 403)
+  assert.equal((await get('/api/visit', { ...phone, method: 'POST' })).status, 403)
+  assert.equal((await get('/api/subscribe', { localAddress, method: 'POST' })).status, 403)
 })

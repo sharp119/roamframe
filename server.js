@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, lstatSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { networkInterfaces } from 'node:os'
 import { extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { domainToASCII } from 'node:url'
@@ -42,7 +43,8 @@ const digest = token => createHash('sha256').update(token).digest('hex')
 const bot = /bot|crawl|spider|preview|headless|curl|wget|python|^node$|monitor|lighthouse/i
 
 export function localServer({
-  root = join(import.meta.dirname, 'public'), directory = join(import.meta.dirname, '.local'), now = Date.now
+  root = join(import.meta.dirname, 'public'), directory = join(import.meta.dirname, '.local'), now = Date.now,
+  lanAddresses = []
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(directory, 'site.sqlite'))
@@ -64,7 +66,10 @@ export function localServer({
     res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.maps.eox.at; connect-src 'self' https://tiles.maps.eox.at; media-src 'self' blob:; worker-src 'self' blob:")
     const { host, origin } = req.headers
     const port = ':' + req.socket.localPort
-    if (!['localhost' + port, '127.0.0.1' + port].includes(host)) return reply(403, 'Use the local address.')
+    const address = req.socket.localAddress
+    const local = address === '127.0.0.1' && ['localhost' + port, address + port].includes(host)
+    const shared = lanAddresses.includes(address) && host === address + port
+    if (!local && !shared) return reply(403, 'Use the local address.')
     let path
     try { path = decodeURIComponent(req.url.split('?')[0]) } catch { return reply(400, 'Invalid URL.') }
     try {
@@ -78,6 +83,7 @@ export function localServer({
         if (req.method === 'HEAD') return res.end()
         return createReadStream(join(root, path)).on('error', () => res.destroy()).pipe(res)
       }
+      if (!local) return reply(403, 'Local requests only.')
       if (req.method !== 'POST') return reply(405, 'Use POST.')
       if (origin !== undefined && origin !== 'http://' + host) return reply(403, 'Local requests only.')
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'])) return reply(415, 'Use JSON.')
@@ -124,8 +130,15 @@ export function localServer({
 }
 
 if (import.meta.main) {
-  const app = localServer()
-  app.listen(Number(process.env.PORT || 4173), '127.0.0.1', () => {
-    console.log('Local preview at http://127.0.0.1:' + app.address().port)
+  const lan = process.argv.includes('--lan')
+  const lanAddresses = lan ? Object.values(networkInterfaces()).flat()
+    .filter(net => !net.internal && net.family === 'IPv4' && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(net.address))
+    .map(net => net.address) : []
+  const app = localServer({ lanAddresses })
+  app.listen(Number(process.env.PORT || 4173), lanAddresses.length ? '0.0.0.0' : '127.0.0.1', () => {
+    const port = app.address().port
+    console.log('Local preview at http://127.0.0.1:' + port)
+    for (const address of lanAddresses) console.log('Phone preview at http://' + address + ':' + port)
+    if (lan && !lanAddresses.length) console.log('No private IPv4 address found. Check your Wi-Fi connection.')
   })
 }

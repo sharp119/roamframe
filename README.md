@@ -42,6 +42,12 @@ Your browser processes the Timeline file, music and video locally. With your con
 
 ---
 
+## Camera motion
+
+Preview and export share a frame plan. The camera holds on neighborhoods, tightens gradually during longer stays and eases between distant stops. The five-second full-film option keeps the whole route visible. A five-second excerpt of a longer film uses the original camera movement.
+
+The marker, glow and month-coloured line follow one gently rounded path. Very brief turns can disappear. The date ruler and distance counter use the underlying trip.
+
 ## Export Formats
 
 | Format | Resolution | Frame Rate | Default Length | Best For |
@@ -59,6 +65,10 @@ Requires **Node.js 24.2+**. Zero third-party npm packages are required.
 # Run the local preview server at http://127.0.0.1:4173
 npm start
 ```
+
+Node serves the site. Your browser plans the camera, draws each frame and encodes the movie. Python is optional and lives on a separate branch.
+
+For phone testing on a trusted Wi-Fi network, run `npm start -- --lan` and open the printed **Phone preview** URL on your phone. Keep the terminal open. Anyone on that network who can reach the address can view the public site. Visit counts and email sign-ups stay on the computer's loopback address. Use localhost on the computer for full export support, since some browsers restrict video encoding over plain HTTP.
 
 To build a self-contained static `dist/` folder that can be served by **any** static web server or CDN (Cloudflare Pages, Nginx, Caddy, Netlify, GitHub Pages, Vercel, S3, etc.):
 

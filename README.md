@@ -44,7 +44,7 @@ Your browser processes the Timeline file, music and video locally. With your con
 
 ## Camera motion
 
-Preview and export share a frame plan. The camera holds on neighborhoods, tightens gradually during longer stays and eases between distant stops. The five-second full-film option keeps the whole route visible. A five-second excerpt of a longer film uses the original camera movement.
+Preview and export share a frame plan. The camera holds on neighborhoods, tightens gradually during longer stays and starts zooming out as the traveller leaves for a distant stop. The five-second full-film option keeps the whole route visible. A five-second excerpt of a longer film uses the original camera movement.
 
 The marker, glow and month-coloured line follow one gently rounded path. Very brief turns can disappear. The date ruler and distance counter use the underlying trip.
 

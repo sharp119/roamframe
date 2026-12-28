@@ -57,6 +57,24 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
     }
   })
 
+  test(shape + ' starts the pullback when the trip leaves town', () => {
+    const f = planFrames(road, portrait, 40, fps)
+    const departure = f.t.findIndex(t => t >= f.fulltick[180])
+    const settled = 10 * fps
+    for (let i = settled; i < departure; i++) {
+      assert.ok(Math.abs(f.width[i] - f.width[settled]) < 0.001, 'zoom started early')
+      assert.ok(Math.abs(f.camX[i] - f.camX[settled]) < 0.001, 'pan started early')
+    }
+    assert.ok(f.width[departure + 2] > f.width[settled] * 1.0001, 'zoom missed departure')
+  })
+
+  test(shape + ' retains a short detour while rounding the sharp tip', () => {
+    const detour = trip(601, i => [i / 50, Math.max(0, 1 - Math.abs(i - 300) / 3)])
+    const f = planFrames(detour, portrait, 30, fps)
+    const peak = Math.max(...f.pathY)
+    assert.ok(peak > 0.6 && peak < 0.95)
+  })
+
   test(shape + ' five-second film holds an overview throughout', () => {
     const f = planFrames(road, portrait, 5, fps)
     for (const axis of [f.camX, f.camY, f.width]) assert.equal(new Set(axis).size, 1)

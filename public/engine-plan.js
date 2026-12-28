@@ -1,7 +1,6 @@
 // Browser film planner based on TimelineFilm/route.py:
 // Web Mercator projection, GPS bounce-spike cleaning, flight arc interpolation,
-// Gaussian & monotonic-deque maximum camera filters, 65k-city regional gazetteer,
-// stable local framing and chapter sequencing.
+// camera framing in film time, 65k-city regional gazetteer and chapter sequencing.
 
 export const R = 6378.137
 export const WORLD = 2 * Math.PI * R
@@ -52,37 +51,6 @@ export function gauss1d(src, sigma) {
       acc += src[idx] * kernel[k + radius]
     }
     out[i] = acc
-  }
-  return out
-}
-
-// O(N) 1D sliding-window maximum filter with nearest-edge clamping (matches scipy.ndimage.maximum_filter1d(..., mode="nearest"))
-export function maxFilter1d(src, size) {
-  const n = src.length
-  const out = new Float64Array(n)
-  if (n === 0) return out
-  const win = Math.max(1, Math.round(size))
-  if (win <= 1 || n === 1) {
-    out.set(src)
-    return out
-  }
-  const leftOff = Math.floor(win / 2)
-  const rightOff = win - 1 - leftOff
-  const deque = new Int32Array(n + win + 2)
-  let head = 0, tail = 0
-  let nextPush = 0
-
-  for (let i = 0; i < n; i++) {
-    const lo = Math.max(0, i - leftOff)
-    const hi = Math.min(n - 1, i + rightOff)
-    while (nextPush <= hi) {
-      const val = src[nextPush]
-      while (tail > head && src[deque[tail - 1]] <= val) tail--
-      deque[tail++] = nextPush
-      nextPush++
-    }
-    while (tail > head && deque[head] < lo) head++
-    out[i] = src[deque[head]]
   }
   return out
 }
@@ -420,9 +388,11 @@ export function planFrames(route, portrait, duration, fps) {
 
   // Smooth position in film time. Use the same points for the marker, wake and
   // permanent trail. The odometer and date clock above still use the original trip.
-  const turnSigma = fps * Math.min(0.085, duration / 240)
-  const pathX = gauss1d(interpLinear(t, fulltick, ptx), turnSigma)
-  const pathY = gauss1d(interpLinear(t, fulltick, pty), turnSigma)
+  const turnSigma = fps * Math.min(0.047, duration / 300)
+  const rawX = interpLinear(t, fulltick, ptx)
+  const rawY = interpLinear(t, fulltick, pty)
+  const pathX = gauss1d(rawX, turnSigma)
+  const pathY = gauss1d(rawY, turnSigma)
   const endIdx = Math.min(totalFrames - 1, searchSorted(t, end, false))
   for (const [path, raw] of [[pathX, ptx], [pathY, pty]]) {
     // Ease into the exact endpoints without a last-frame snap.
@@ -458,8 +428,17 @@ export function planFrames(route, portrait, duration, fps) {
   // Frame a local run once. A box that fits the route, including its turns,
   // is a much steadier target than the current GPS position.
   const focusX = pathX.slice(), focusY = pathY.slice()
+  const hold = new Float64Array(totalFrames)
   const localWidth = Math.min(whole * 1.26, portrait ? 70 : 112)
-  const desired = new Float64Array(totalFrames).fill(localWidth)
+  // Pick one initial scale for the film. Leave space for sustained travel
+  // without letting isolated GPS jumps or the next leg start a zoom.
+  const travel = new Float64Array(endIdx - fps)
+  for (let i = fps; i < endIdx; i++) {
+    travel[i - fps] = Math.hypot(pathX[i] - pathX[i - fps], pathY[i] - pathY[i - fps])
+  }
+  const pace = travel.sort()[Math.floor(travel.length * 0.95)]
+  const openingWidth = Math.max(localWidth, pace * 1.05)
+  const desired = new Float64Array(totalFrames).fill(openingWidth)
   const minStay = Math.round(fps * 1.8)
   const height = portrait ? 0.86 : 0.34
   for (let start = 0; start < endIdx;) {
@@ -496,44 +475,85 @@ export function planFrames(route, portrait, duration, fps) {
       right = Math.max(...xs)
       top = Math.min(...ys)
       bottom = Math.max(...ys)
-      const until = stop === endIdx ? totalFrames : stop
+      // Use the unsmoothed trip to release a shot. The rounded marker
+      // can start turning a few frames before the recorded departure.
+      let until = stop
+      while (until > last) {
+        const x = rawX[until - 1], y = rawY[until - 1]
+        if (x >= left - 0.5 && x <= right + 0.5 && y >= top - 0.5 && y <= bottom + 0.5) break
+        until--
+      }
+      if (stop === endIdx) until = totalFrames
       focusX.fill((left + right) / 2, start, until)
       focusY.fill((top + bottom) / 2, start, until)
-      const fit = Math.max((right - left) / 0.71, (bottom - top) / height, localWidth * 0.62)
+      const fit = Math.max((right - left) / 0.71, (bottom - top) / height, openingWidth * 0.62)
       for (let i = start; i < until; i++) {
+        hold[i] = start === 0 ? 1 : ease((i - start) / (fps * 0.65))
         // Only tighten the shot after the traveller has settled in.
         const settle = ease(((i - start) / fps - 0.9) / 2.2)
-        desired[i] = localWidth + (fit - localWidth) * settle
+        desired[i] = openingWidth + (fit - openingWidth) * settle
       }
     }
     start = stop
   }
 
-  // Ease between held areas. Frame transit from the camera's motion, so a
-  // sharp turn or a burst of GPS samples cannot by itself drive the zoom.
+  // Follow the route more closely in transit, with a fixed center in town.
   const compressed = ease((50 - duration) / 35)
-  const sigma = fps * (0.9 + compressed * 0.5)
-  const camX = gauss1d(focusX, sigma)
-  const camY = gauss1d(focusY, sigma)
-  const guard = new Float64Array(totalFrames)
+  const sigma = fps * (0.55 + compressed * 0.38)
+  const panX = gauss1d(focusX, sigma)
+  const panY = gauss1d(focusY, sigma)
+  const width = new Float64Array(totalFrames)
+  const release = new Float64Array(totalFrames)
+  const span = Math.max(1, Math.round(fps * 0.35))
+  let lastHeld = -fps
+  let zoom = Math.log(openingWidth)
+  let velocity = 0
+  const response = 1 - Math.exp(-10 / fps)
   for (let i = 0; i < totalFrames; i++) {
-    guard[i] = Math.max(Math.abs(pathX[i] - camX[i]) / 0.37,
-      Math.abs(pathY[i] - camY[i]) / (portrait ? 0.47 : 0.184))
-    const speed = i ? fps * Math.hypot(camX[i] - camX[i - 1], camY[i] - camY[i - 1]) : 0
-    desired[i] = Math.max(guard[i], desired[i], Math.min(whole, speed * (portrait ? 1.65 : 2.35)))
+    // Measure progress over the preceding frames only. Future legs must
+    // never pull the zoom out while the traveller is still in town.
+    const prev = Math.max(0, i - span)
+    const speed = Math.hypot(rawX[i] - rawX[prev], rawY[i] - rawY[prev]) * fps / span
+    const moving = Math.min(whole, speed * (portrait ? 1.95 : 2.35))
+    const target = Math.max(desired[i], moving * (1 - hold[i]))
+    const rate = Math.max(-0.55, Math.min(0.55, (Math.log(target) - zoom) * 3))
+    velocity += (rate - velocity) * response
+    zoom += velocity / fps
+    width[i] = Math.exp(zoom)
+
+    // Release the fixed center from rest, then limit the catch-up pan.
+    if (hold[i] === 1) lastHeld = i
+    release[i] = ease((i - lastHeld) / (fps * 0.64))
+    const follow = (1 - hold[i]) * release[i]
+    const anchor = release[i] < 1 && !hold[i] ? lastHeld : i
+    panX[i] = focusX[anchor] + (panX[i] - focusX[anchor]) * follow
+    panY[i] = focusY[anchor] + (panY[i] - focusY[anchor]) * follow
+    if (i) {
+      const sx = panX[i] - panX[i - 1], sy = panY[i] - panY[i - 1]
+      const step = Math.min(1, width[i] * 0.96 / (fps * Math.hypot(sx, sy)))
+      panX[i] = panX[i - 1] + step * sx
+      panY[i] = panY[i - 1] + step * sy
+    }
   }
 
-  // Anticipate a distant move and delay the return to close-up. Limit the
-  // rate in log space so the same move feels alike at city and country scales.
-  const zoom = maxFilter1d(desired, Math.round((1.55 + 2 * compressed) * fps)).map(Math.log)
-  const rate = 0.55 / fps
-  for (let i = 1; i < totalFrames; i++) zoom[i] = Math.max(zoom[i], zoom[i - 1] - rate)
-  for (let i = totalFrames - 2; i >= 0; i--) zoom[i] = Math.max(zoom[i], zoom[i + 1] - rate)
-  const width = gauss1d(zoom, 0.56 * fps).map(Math.exp)
-  const finalWidth = Math.max(whole, width[endIdx])
+  // Round sudden direction changes without letting the camera drift out
+  // of a held shot or filtering the zoom backwards in time.
+  const camX = gauss1d(panX, fps * 0.13)
+  const camY = gauss1d(panY, fps * 0.13)
   for (let i = 0; i < totalFrames; i++) {
-    width[i] = Math.max(width[i], guard[i])
-    if (i < endIdx) continue
+    camX[i] = panX[i] + (camX[i] - panX[i]) * release[i]
+    camY[i] = panY[i] + (camY[i] - panY[i]) * release[i]
+    // When a fast leg outruns the zoom, follow the marker at the edge
+    // of the safe area instead of zooming out ahead of departure.
+    const dx = pathX[i] - camX[i], dy = pathY[i] - camY[i]
+    const scale = Math.max(1, Math.abs(dx) / (0.41 * width[i]),
+      Math.abs(dy) / ((portrait ? 0.52 : 0.21) * width[i]))
+    camX[i] += dx * (1 - 1 / scale)
+    camY[i] += dy * (1 - 1 / scale)
+  }
+
+  const finalWidth = Math.max(whole, width[endIdx])
+  for (let i = endIdx; i < totalFrames; i++) {
     const blend = z[i]
     // Blend with the moving camera so there's no hard stop on arrival.
     // Use the same fraction of the width change for panning to keep the

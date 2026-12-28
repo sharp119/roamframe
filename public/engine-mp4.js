@@ -390,7 +390,7 @@ async function encodeAacTrack(audioBuffer, options, startSec, durationSec, signa
 }
 
 // Fallback real-time MediaRecorder capture only for older browsers lacking WebCodecs
-async function recordFallback({ renderer, fps, startFrame, stopFrame, audioBuffer, options, signal, onProgress }) {
+async function recordFallback({ renderer, prepareBatch, readyUntil, fps, startFrame, stopFrame, audioBuffer, options, signal, onProgress }) {
   if (typeof MediaRecorder === 'undefined') throw new Error('Video export requires a modern browser supporting WebCodecs or MediaRecorder.')
   const types = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
   const mimeType = types.find(t => MediaRecorder.isTypeSupported(t)) || ''
@@ -435,11 +435,30 @@ async function recordFallback({ renderer, fps, startFrame, stopFrame, audioBuffe
 
     rec.start(250)
     const total = stopFrame - startFrame
-    const t0 = performance.now()
-    function tick() {
+    let t0 = performance.now()
+    async function tick() {
       if (signal?.aborted) return
       const elapsedSec = (performance.now() - t0) / 1000
       const idx = Math.min(total, Math.floor(elapsedSec * fps))
+      // Stop both clocks while the next stretch of map loads.
+      const frame = Math.min(stopFrame - 1, startFrame + idx)
+      if (frame >= readyUntil) {
+        const paused = performance.now()
+        rec.pause()
+        try {
+          await actx?.suspend()
+          readyUntil = await prepareBatch(frame)
+          if (signal?.aborted) return
+          await actx?.resume()
+          rec.resume()
+          t0 += performance.now() - paused
+        } catch (err) {
+          if (rec.state !== 'inactive') rec.stop()
+          cleanup()
+          reject(err)
+          return
+        }
+      }
       if (idx >= total) {
         renderer.renderFrame(canvas, stopFrame - 1)
         onProgress?.(100)
@@ -472,11 +491,10 @@ export async function exportClientMovie({
   const count = stopFrame - startFrame
   const durationSec = count / fps
 
-  // Phase 1: Prefetch every required satellite tile for the exact frame window
-  onStatus?.('maps', 'Preparing satellite maps…', null)
-  await atlas.prefetchWindow(frames, portrait, mode, startFrame, stopFrame, signal, (done, total) => {
-    onStatus?.('maps', `Maps ${done}/${total}`, done / total)
+  const prepareBatch = first => atlas.prefetchWindow(frames, portrait, mode, first, stopFrame, signal, (done, total) => {
+    onStatus?.('maps', `Loading map detail · ${done}/${total}`, (first - startFrame) / count)
   })
+  let readyUntil = await prepareBatch(startFrame)
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
 
   // Phase 2: Check hardware WebCodecs H.264 + AAC availability
@@ -490,7 +508,7 @@ export async function exportClientMovie({
   if (!videoCfg || (audioBuffer && audioTrack === undefined)) {
     onStatus?.('rendering', 'Recording frames…', 0)
     return await recordFallback({
-      renderer, fps, startFrame, stopFrame, audioBuffer, options, signal,
+      renderer, prepareBatch, readyUntil, fps, startFrame, stopFrame, audioBuffer, options, signal,
       onProgress: pct => onStatus?.('rendering', `Rendering frames · ${pct}%`, pct / 100)
     })
   }
@@ -537,6 +555,8 @@ export async function exportClientMovie({
         if (encError) throw encError
       }
 
+      if (startFrame + j >= readyUntil) readyUntil = await prepareBatch(startFrame + j)
+      signal?.throwIfAborted()
       renderer.renderFrame(surface, startFrame + j)
       const timestamp = Math.round((j * 1_000_000) / fps)
       const vf = new VideoFrame(surface, { timestamp, duration: Math.round(1_000_000 / fps) })

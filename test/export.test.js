@@ -1,0 +1,45 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createTileAtlas } from '../public/engine-tiles.js'
+import { saveRenderedFilm } from '../public/renders.js'
+
+test('long exports keep every visible tile in memory until its frame is drawn', async t => {
+  const pixels = new Uint8ClampedArray(256 * 256 * 4)
+  const context = { drawImage() {}, getImageData: () => ({ data: pixels }), putImageData() {} }
+  globalThis.OffscreenCanvas = class { getContext() { return context } }
+  globalThis.createImageBitmap = async () => ({ width: 256, height: 256, close() {} })
+  t.after(() => { delete globalThis.OffscreenCanvas; delete globalThis.createImageBitmap })
+  const demoTiles = { has: () => true, get: () => new Uint8Array([0]) }
+  const atlas = createTileAtlas({ demoTiles })
+  const n = 12
+  const frames = { camX: Array.from({ length: n }, (_, i) => -1000 + i * 400), camY: Array(n).fill(2200), width: Array(n).fill(130) }
+  const ctx = { drawImage() {}, save() {}, restore() {}, fillRect() {} }
+  let first = 0, batches = 0
+  while (first < n) {
+    const end = await atlas.prefetchWindow(frames, false, 'satellite', first, n)
+    assert.ok(end > first)
+    for (let i = first; i < end; i++) {
+      assert.equal(atlas.draw(ctx, frames.camX[i], 2200, 130, 1920, 1080, false, 'satellite'), true)
+    }
+    batches++
+    first = end
+  }
+  assert.ok(batches > 1)
+})
+
+test('only confirmed database commits count as persistent saves', async t => {
+  t.after(() => { delete globalThis.indexedDB })
+  const entry = { videoBlob: new Blob(['test']) }
+  assert.equal((await saveRenderedFilm(entry)).persisted, false)
+  for (const outcome of ['onerror', 'onabort', 'oncomplete']) {
+    globalThis.indexedDB = {
+      open() {
+        const tx = { objectStore: () => ({ put: () => queueMicrotask(() => tx[outcome]()) }) }
+        const req = { result: { transaction: () => tx, close() {} } }
+        queueMicrotask(() => req.onsuccess())
+        return req
+      }
+    }
+    assert.equal((await saveRenderedFilm(entry)).persisted, outcome === 'oncomplete')
+  }
+})

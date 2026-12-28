@@ -480,11 +480,12 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
     const tipX = (frames.pathX[i] - frames.camX[i]) * sc + centerX
     const tipY = (frames.pathY[i] - frames.camY[i]) * sc + centerY
 
-    atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
+    const sharp = atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
     drawRoutes(ctx, i, sc, tipX, tipY, col)
     drawLabels(ctx, i, sc, tipX, tipY)
     drawHud(ctx, i, col)
     drawOrb(ctx, i, tipX, tipY, col)
+    return sharp
   }
 
   return { W, H, totalFrames, renderFrame }

@@ -74,7 +74,7 @@
 
 <section id="strip" class="wrap">
   <span><svg><use href="#lock"/></svg> 100% in-browser rendering · Zero server uploads.</span>
-  <span>Curate cities &amp; sub-places <b>·</b> PDF &amp; PNG analytics <b>·</b> 1080p MP4</span>
+  <span>Curate cities &amp; sub-places <b>·</b> PDF &amp; PNG analytics <b>·</b> 1080p video</span>
 </section>
 
 <section id="editor" class="wrap" hidden>
@@ -141,6 +141,7 @@
         </div>
       </div>
 
+      <div id="analyticsBody">
       <div class="dashCard mapPreviewCard">
         <div class="cardTopRow">
           <strong>Curated Route Footprint</strong>
@@ -183,6 +184,7 @@
           </div>
           <div id="rhythmChart" class="rhythmWrap"></div>
         </div>
+      </div>
       </div>
     </div>
   </div>
@@ -259,10 +261,11 @@
   <div class="rendersHead">
     <div>
       <h2>Recent renders</h2>
-      <p class="note">Saved locally in this browser so pressing back never loses your video · Auto-clears after 24 hours.</p>
+      <p class="note">Up to eight videos in this browser. Expired videos are cleared when you return after 24 hours.</p>
     </div>
     <button type="button" id="clearRenders" class="outline small">Clear all</button>
   </div>
+  <p id="shelfStatus" role="status"></p>
   <div id="renderList" class="renderGrid"></div>
 </section>
 </main>
@@ -308,7 +311,7 @@
   <ol>
     <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
     <li><strong>Curate &amp; explore stats.</strong> View your grouped cities, sub-places and dates on a vertical timeline, untick any stops you want hidden, and download a PDF or PNG analytics report.</li>
-    <li><strong>Render &amp; share your film.</strong> Open Film Studio, pick `16:9` or `9:16` and a soundtrack, preview a 5-second HD clip, and export your 1080p MP4 on-device.</li>
+    <li><strong>Render &amp; share your film.</strong> Open Film Studio, pick 16:9 or 9:16 and a soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
   </ol>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
@@ -342,9 +345,9 @@
 
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
-  <p>Your Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and MP4 encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
+  <p>Your Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
   <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
-  <p>Recent renders stay locally in your browser's IndexedDB and auto-clear after 24 hours (or anytime via “Clear all”). Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
+  <p>Saved videos expire after 24 hours. This page removes expired files while open or when you next visit. Choose “Clear all” to remove them now. Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>
 
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
@@ -388,11 +391,11 @@
         <div>
           <span class="shareEyebrow" id="cardBadge">Ready to share</span>
           <h2 id="shareHeading">Your travel film</h2>
-          <p class="note" id="shareSub">Saved locally in Recent renders (24h). Download your MP4 or share across platforms.</p>
+          <p class="note" id="shareSub">Download a copy to keep.</p>
         </div>
 
         <div class="sharePrimaryActions">
-          <a class="primary" id="download"><svg><use href="#downloadIcon"/></svg><span>Download MP4</span></a>
+          <a class="primary" id="download"><svg><use href="#downloadIcon"/></svg><span>Download video</span></a>
           <div class="shareSecondaryRow">
             <button type="button" class="outline" id="posterBtn" hidden><svg><use href="#imageIcon"/></svg><span>Save Poster PNG</span></button>
             <button type="button" class="outline" id="share" hidden><svg><use href="#shareIcon"/></svg><span>Share File…</span></button>
@@ -408,7 +411,7 @@
         </div>
 
         <div class="socialBlock">
-          <span class="socialLabel">Share on platforms <small>(attach your downloaded MP4)</small></span>
+          <span class="socialLabel">Share on platforms <small>(attach your downloaded video)</small></span>
           <div class="socialGrid">
             <a id="shareX" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on X"><svg><use href="#xLogo"/></svg><span>X / Post</span></a>
             <a id="shareWa" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp"><svg><use href="#whatsapp"/></svg><span>WhatsApp</span></a>

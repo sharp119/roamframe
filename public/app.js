@@ -1,7 +1,7 @@
 import { parseTimeline, buildRoute, trimEnds } from './route.js'
 import { createHero } from './hero.js'
 import { soundtrack } from './record.js'
-import { prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engine-plan.js'
+import { frameRange, prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engine-plan.js'
 import {
   buildJourneyHierarchy,
   filterCuratedPoints,
@@ -121,7 +121,7 @@ function updateSocialLinks() {
 }
 
 $('shareText').oninput = updateSocialLinks
-$('shareLi').onclick = () => { navigator.clipboard?.writeText($('shareText').value).catch(() => {}) }
+
 
 $('copyCaption').onclick = async () => {
   const label = $('copyCaption').querySelector('span')
@@ -158,12 +158,13 @@ function openShareCardDialog({
   if (posterURL) { URL.revokeObjectURL(posterURL); posterURL = null }
   downloadURL = URL.createObjectURL(videoBlob)
 
+  const format = videoBlob.type.includes('webm') ? 'WebM' : 'MP4'
   $('cardTitle').textContent = `${(title || 'Travels').toUpperCase()}${year ? ' · ' + year : ''}`
   $('cardSpec').textContent = `${spec} · 1080p`
   $('cardMetrics').textContent = [kmText, daysText, formatBytes(videoBlob.size)].filter(Boolean).join('  ·  ')
   $('cardBadge').textContent = kind === '5s HD preview' ? '5-Second HD Clip Ready' : '1080p Film Ready'
   $('shareHeading').textContent = `${title || 'Your'} travel film`
-  $('shareSub').textContent = subtitle || 'Saved privately in Recent renders (24h). Download your MP4 or share across platforms.'
+  $('shareSub').textContent = subtitle || 'Download a copy to keep.'
 
   $('movie').src = downloadURL
   $('movie').play().catch(() => {})
@@ -171,7 +172,7 @@ function openShareCardDialog({
   const dl = $('download')
   dl.href = downloadURL
   dl.download = filename
-  dl.querySelector('span').textContent = `Download MP4 (${formatBytes(videoBlob.size)})`
+  dl.querySelector('span').textContent = `Download ${format} (${formatBytes(videoBlob.size)})`
 
   const posterBtn = $('posterBtn')
   if (posterBlob) {
@@ -190,7 +191,7 @@ function openShareCardDialog({
 
   const tripStats = kmText && daysText ? ` — ${kmText} across ${daysText} in motion` : ''
   const yearLabel = year ? `${year} ` : ''
-  $('shareText').value = `My ${yearLabel}travel film${tripStats} 🧭✨ Rendered 100% privately in-browser with #Roamframe #YearInMotion`
+  $('shareText').value = `My ${yearLabel}travel film${tripStats}. Made with Roamframe.`
   updateSocialLinks()
 
   const files = [new File([videoBlob], filename, { type: videoBlob.type })]
@@ -210,7 +211,15 @@ function openShareCardDialog({
 }
 
 async function renderSavedShelf() {
-  const items = await loadSavedRenders()
+  let items
+  try {
+    items = await loadSavedRenders()
+  } catch {
+    $('shelfStatus').textContent = 'Could not refresh saved videos. Download a copy before closing this tab.'
+    $('renders').hidden = false
+    return
+  }
+  $('shelfStatus').textContent = ''
   revokeShelfUrls()
   const list = $('renderList')
   list.replaceChildren()
@@ -244,7 +253,8 @@ async function renderSavedShelf() {
 
     const openSaved = () => openShareCardDialog({
       videoBlob: item.videoBlob,
-      posterBlob: item.posterBlob,
+      // Earlier versions used a full-trip poster for short clips.
+      posterBlob: item.kind === '5s HD preview' && !item.clipPoster ? null : item.posterBlob,
       filename: item.filename,
       title: item.title,
       year: item.year,
@@ -252,7 +262,7 @@ async function renderSavedShelf() {
       daysText: item.daysText,
       spec: item.spec,
       kind: item.kind,
-      subtitle: `Saved locally (${formatRemainingTtl(item.expiresAt)}) · Download or share anytime.`
+      subtitle: item.persisted === false ? 'Only in this tab. Download before closing.' : `Saved in this browser · ${formatRemainingTtl(item.expiresAt)}`
     })
     thumbBtn.onclick = openSaved
 
@@ -265,7 +275,7 @@ async function renderSavedShelf() {
     strong.textContent = item.title
     const ttl = document.createElement('span')
     ttl.className = 'renderMeta'
-    ttl.textContent = formatRemainingTtl(item.expiresAt, now)
+    ttl.textContent = item.persisted === false ? 'This tab only' : formatRemainingTtl(item.expiresAt, now)
     titleRow.append(strong, ttl)
 
     const meta = document.createElement('div')
@@ -289,13 +299,14 @@ async function renderSavedShelf() {
     saveLink.download = item.filename
     saveLink.innerHTML = '<svg viewBox="0 0 24 24"><use href="#downloadIcon"/></svg><span>Save MP4</span>'
 
+    saveLink.querySelector('span').textContent = item.videoBlob.type.includes('webm') ? 'Save WebM' : 'Save MP4'
     const delBtn = document.createElement('button')
     delBtn.type = 'button'
     delBtn.className = 'renderDelete'
     delBtn.setAttribute('aria-label', `Remove ${item.title}`)
     delBtn.textContent = '×'
     delBtn.onclick = async () => {
-      await deleteSavedRender(item.id)
+      try { await deleteSavedRender(item.id) } catch { return errorBox('Could not delete this video. Please retry.') }
       await renderSavedShelf()
     }
 
@@ -307,16 +318,17 @@ async function renderSavedShelf() {
 }
 
 $('clearRenders').onclick = async () => {
-  await clearAllSavedRenders()
+  try { await clearAllSavedRenders() } catch { return errorBox('Could not clear saved videos. Please retry.') }
   await renderSavedShelf()
 }
 renderSavedShelf()
 setInterval(renderSavedShelf, 5 * 60 * 1000)
 
-async function captureRenderAssets(filmRenderer, thumbFrameIdx) {
+async function captureRenderAssets(filmRenderer, thumbFrameIdx, clip, prepare) {
   let thumbBlob = null, posterBlob = null
   try {
     const full = document.createElement('canvas')
+    await prepare(thumbFrameIdx)
     filmRenderer.renderFrame(full, thumbFrameIdx)
     const thumb = document.createElement('canvas')
     thumb.width = 480
@@ -388,8 +400,8 @@ function cancel() {
 $('cancel').onclick = cancel
 $('closeModal').onclick = () => $('status').close()
 $('status').oncancel = e => {
-  if (aborter) cancel()
-  else { e.preventDefault(); $('status').close() }
+  e.preventDefault()
+  cancel()
 }
 $('status').onclose = () => {
   $('movie').pause(); $('movie').removeAttribute('src'); $('movie').load()
@@ -407,7 +419,7 @@ function resetAudio() {
 }
 
 // Step Switcher: Step 1 (Curate & Analyze) <-> Step 2 (Film Studio)
-async function switchStep(step) {
+async function switchStep(step, initialFrame = null) {
   activeStep = step
   const isCurate = step === 'curate'
   if (isCurate) pause(false)
@@ -425,7 +437,7 @@ async function switchStep(step) {
       drawAnalyticsMap($('analyticsMap'), currentAnalytics, Math.max(320, rect.width || 680), 260)
     })
   } else if (!isCurate && studioDirty && data) {
-    await rebuildStudioFilm()
+    await rebuildStudioFilm(initialFrame)
   }
 }
 
@@ -1025,8 +1037,9 @@ $('resume').onclick = async () => {
 
 window.addEventListener('popstate', () => {
   const openDialog = document.querySelector('dialog[open]')
-  if (openDialog && !aborter) {
-    openDialog.close()
+  if (openDialog) {
+    if (openDialog === $('status')) cancel()
+    else openDialog.close()
     if (!$('editor').hidden) history.pushState({ editor: true }, '', '#editor')
     return
   }
@@ -1045,8 +1058,7 @@ window.addEventListener('popstate', () => {
 $('clearCache').onclick = async () => {
   try {
     await clearTileCache()
-    atlas = null
-    $('cacheStatus').textContent = 'Cached satellite tiles cleared from this browser.'
+    $('cacheStatus').textContent = 'Disk cache cleared. The current preview stays in memory.'
   } catch {
     $('cacheStatus').textContent = 'Could not clear browser cache.'
   }
@@ -1163,12 +1175,18 @@ async function loadProject(input, demo, restore = null) {
   window.scrollTo(0, 0)
 }
 
+function drawPreview() {
+  if (aborter) return
+  const sharp = renderer.renderFrame($('preview'), position, scheduleRedraw)
+  $('resolution').textContent = sharp ? '1080p' : 'Reduced map detail'
+}
+
 function scheduleRedraw() {
   if (redrawQueued || playing || !renderer) return
   redrawQueued = true
   requestAnimationFrame(() => {
     redrawQueued = false
-    if (renderer && !playing) renderer.renderFrame($('preview'), position, scheduleRedraw)
+    if (renderer && !playing) drawPreview()
   })
 }
 
@@ -1221,17 +1239,23 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
 
     currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
     studioDirty = true
-    await switchStep(targetStep)
+    $('analyticsBody').hidden = false
+    $('downloadPdf').disabled = $('downloadPng').disabled = false
+    await switchStep(targetStep, initialFrame)
     renderTrees()
     renderDashboard(currentAnalytics)
 
-    if (targetStep === 'studio') {
-      await rebuildStudioFilm(initialFrame)
-    }
   } catch (e) {
     windowSamples = []
     currentHierarchy = null
     currentAnalytics = null
+    renderer = null
+    studioDirty = true
+    previewReady = false
+    checkCodec()
+    $('analyticsBody').hidden = true
+    $('downloadPdf').disabled = $('downloadPng').disabled = true
+    $('curateSummary').textContent = $('dashSpan').textContent = e.message
     $('verticalTree').replaceChildren()
     $('studioTree').replaceChildren()
     if (targetStep === 'curate') errorBox(e.message)
@@ -1295,17 +1319,16 @@ async function rebuildStudioFilm(initialFrame = null) {
     $('seek').max = frameCount - 1
     position = initialFrame !== null ? Math.min(frameCount - 1, Math.max(0, initialFrame)) : Math.round((frameCount - 1) * 0.36)
     $('preview').className = opt.format
-    $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + '  ·  ' + fps + ' fps  ·  H.264 MP4'
+    $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + '  ·  ' + fps + ' fps'
     renderStatsBento(engineRoute.totalKm, engineRoute.estimated, engineRoute.days, samples.length)
-    $('detail').textContent = excludedLeaves.size
-      ? `${excludedLeaves.size} unticked ${excludedLeaves.size === 1 ? 'stop' : 'stops'} excluded from this film.`
-      : 'Opening on a highlight. Drag the timeline or press play in instant Full HD.'
+    $('detail').textContent = currentAnalytics.excludedLeavesCount
+      ? `${currentAnalytics.excludedLeavesCount} stops excluded from this film.`
+      : 'Drag the timeline to choose where your clip starts.'
     sync()
 
-    renderer.renderFrame($('preview'), position, scheduleRedraw)
+    drawPreview()
     $('loading').hidden = true
     $('preview').hidden = false
-    $('resolution').textContent = '1080p · Live HD'
     previewReady = true
     studioDirty = false
     snapshotCurrentSession()
@@ -1340,7 +1363,7 @@ function sync() {
 function pause(redraw = true) {
   source?.stop(); source = null; playing = false
   setIcon('playback', false, 'preview')
-  if (redraw && previewReady && renderer) renderer.renderFrame($('preview'), position, scheduleRedraw)
+  if (redraw && previewReady && renderer) drawPreview()
 }
 
 function play() {
@@ -1350,7 +1373,7 @@ function play() {
     audioContext.resume()
     source = soundtrack(audioContext, audioBuffer, settings(), position / fps, audioContext.destination)
   }
-  $('detail').textContent = 'Playing live 1080p preview on this device.'
+  $('detail').textContent = 'Playing preview on this device.'
   playing = true
   lastFrame = performance.now()
   playStart = lastFrame - (position * 1000) / fps
@@ -1364,7 +1387,7 @@ $('seek').oninput = () => {
   pause(false)
   position = Number($('seek').value)
   sync()
-  if (renderer) renderer.renderFrame($('preview'), position, scheduleRedraw)
+  if (renderer) drawPreview()
 }
 
 for (const id of ['period', 'month', 'from', 'to']) $(id).onchange = () => refreshDateWindow(null, activeStep)
@@ -1389,7 +1412,7 @@ function animate(now) {
     if (nextPos !== position) {
       position = nextPos
       sync()
-      renderer.renderFrame($('preview'), position, scheduleRedraw)
+      drawPreview()
     }
     if (position === frameCount - 1) pause()
   } else if (hero && flightActive && !$('landing').hidden && !document.querySelector('dialog[open]')) {
@@ -1405,11 +1428,9 @@ function checkCodec() {
   const hasCodec = typeof VideoEncoder !== 'undefined' || typeof MediaRecorder !== 'undefined'
   $('playback').disabled = $('restart').disabled = $('seek').disabled = !previewReady
   $('export').disabled = $('clip').disabled = !renderer || !previewReady || !hasCodec || (!!$('track').value && !audioBuffer)
-  $('codec').textContent = typeof VideoEncoder !== 'undefined'
-    ? 'Hardware WebCodecs H.264 · 100% on-device'
-    : hasCodec
-      ? 'Rendered privately in your browser'
-      : 'Use Chrome, Safari, Edge or Firefox to export MP4'
+  $('codec').textContent = hasCodec
+    ? 'On this device · MP4 or WebM, depending on browser support.'
+    : 'Video export is unavailable in this browser.'
 }
 
 function trackList(selected) {
@@ -1476,7 +1497,7 @@ async function exportFilm(clip) {
   const opt = settings()
   const portrait = opt.format === 'tall'
   const activeRenderer = renderer
-  const activeRoute = engineRoute
+  const activeRoute = clip ? null : engineRoute
   const clipPos = position
   try {
     status(clip ? 'Rendering 5-second HD clip' : 'Rendering your 1080p film', 'Preparing satellite maps…', true)
@@ -1502,44 +1523,38 @@ async function exportFilm(clip) {
     const safeTitle = opt.title.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Roamframe'
     const formatTag = portrait ? 'Vertical' : 'Wide'
     const name = clip ? `${safeTitle}_${formatTag}_5s.${ext}` : `${safeTitle}_${formatTag}.${ext}`
-    const thumbFrame = clip ? Math.min(activeRenderer.totalFrames - 1, clipPos + Math.round(fps * 2.5)) : Math.round((activeRenderer.totalFrames - 1) * 0.65)
-    const { thumbBlob, posterBlob } = await captureRenderAssets(activeRenderer, thumbFrame)
+    const [first, end] = frameRange(activeRenderer.totalFrames, fps, clip ? clipPos : null)
+    const thumbFrame = first + Math.floor((end - first) * (clip ? 0.5 : 0.65))
+    const prepare = frame => atlas.prefetchWindow(engineFrames, portrait, isDemo ? 'cached' : 'satellite', frame, frame + 1, job.signal)
+    const { thumbBlob, posterBlob } = await captureRenderAssets(activeRenderer, thumbFrame, clip, prepare)
+    if (job.signal.aborted) return
     const durationLabel = clip ? '5s' : (opt.duration >= 60 && opt.duration % 60 === 0 ? `${opt.duration / 60}m` : `${opt.duration}s`)
     const specText = `${portrait ? '9:16' : '16:9'} · ${durationLabel}`
     const kmText = activeRoute ? `${activeRoute.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km` : ''
     const daysText = activeRoute ? `${activeRoute.days} ${activeRoute.days === 1 ? 'day' : 'days'}` : ''
     const yearText = activeRoute ? (activeRoute.year !== activeRoute.lastYear ? `${activeRoute.year}–${activeRoute.lastYear}` : String(activeRoute.year)) : ''
 
-    await saveRenderedFilm({
-      title: opt.title,
-      year: yearText,
-      kmText,
-      daysText,
-      filename: name,
+    const entry = {
+      title: opt.title, year: yearText, kmText, daysText, filename: name,
       kind: clip ? '5s HD preview' : 'Full film',
-      spec: specText,
-      thumbBlob,
-      posterBlob,
-      videoBlob: blob
-    })
-    await renderSavedShelf()
-
-    openShareCardDialog({
-      videoBlob: blob,
-      posterBlob,
-      filename: name,
-      title: opt.title,
-      year: yearText,
-      kmText,
-      daysText,
-      spec: specText,
-      kind: clip ? '5s HD preview' : 'Full film',
-      subtitle: 'Saved locally in Recent renders (24h). Download your MP4 or share across platforms.'
+      spec: specText, thumbBlob, posterBlob, videoBlob: blob
+    }
+    // Make the download available even if storage is blocked or a transaction stalls.
+    openShareCardDialog({ ...entry, subtitle: 'Saving in this browser…' })
+    const cardUrl = downloadURL
+    saveRenderedFilm(entry).catch(() => null).then(saved => {
+      if (downloadURL === cardUrl) {
+        $('shareSub').textContent = saved?.persisted
+          ? 'Saved in this browser for up to 24 hours. Download a copy to keep.'
+          : 'Only in this tab. Download before closing or reloading.'
+      }
+      renderSavedShelf()
     })
   } catch (error) {
     if (error.name !== 'AbortError') errorBox(error.message || 'Rendering failed. Try a shorter date range.')
   } finally {
     aborter = null
+    if (renderer && previewReady) drawPreview()
   }
 }
 

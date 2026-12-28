@@ -122,7 +122,7 @@ function makeSurface(w = 256, h = 256) {
   return c
 }
 
-export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
+export function createTileAtlas({ demoTiles = null } = {}) {
   const gradedCache = new Map() // key "z-x-y" -> 256x256 canvas
   const inflight = new Map()    // key -> Promise<canvas|null>
   const missing = new Set()
@@ -192,7 +192,7 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
             await new Promise(r => setTimeout(r, 250 * (attempt + 1)))
           }
         }
-        if (!res) { missing.add(key); return null }
+        if (!res) return null
         const surf = await decodeAndShade(await res.blob())
         if (!surf) { missing.add(key); return null }
         putLru(key, surf)
@@ -213,14 +213,16 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
       if (gradedCache.has(key) || missing.has(key) || inflight.has(key)) continue
       activeWorkers++
       fetchTile(z, x, y, mode).then(surf => {
-        activeWorkers--
         if (surf && notifyUpdate) notifyUpdate()
+      }).catch(() => missing.add(key)).finally(() => {
+        activeWorkers--
         pumpLiveQueue(mode)
       })
     }
   }
 
   function queueBackgroundTile(z, x, y, mode) {
+    if (!notifyUpdate) return
     const key = `${z}-${x}-${y}`
     if (gradedCache.has(key) || missing.has(key) || inflight.has(key)) return
     if (liveQueue.length > 64) liveQueue.length = 32
@@ -253,7 +255,7 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
         const sw = 256 / scale
         ctx.drawImage(surf, subX * 256, subY * 256, sw, sw, dx, dy, dw, dh)
         if (curZ < z) queueBackgroundTile(z, wx, y, mode)
-        return true
+        return curZ === z
       }
       if (curZ === z) queueBackgroundTile(z, wx, y, mode)
       else if (mode === 'satellite' && curZ >= 4) queueBackgroundTile(curZ, curX, curY, mode)
@@ -269,6 +271,7 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
 
   function draw(ctx, camX, camY, width, W, H, portrait, mode, onUpdate) {
     notifyUpdate = onUpdate || null
+    let sharp = true
     ctx.fillStyle = '#0d2231'
     ctx.fillRect(0, 0, W, H)
 
@@ -287,19 +290,25 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
       for (const [, x, y] of tilesInView(camX, cy, width, aspect, z)) {
         let wx = x % n
         if (wx < 0) wx += n
-        drawTileOrParent(ctx, z, wx, y, left + x * side, top + y * side, side + 0.4, side + 0.4, mode)
+        if (!drawTileOrParent(ctx, z, wx, y, left + x * side, top + y * side, side + 0.4, side + 0.4, mode)) sharp = false
       }
       ctx.restore()
     }
+    return sharp
   }
 
-  // Prefetch every tile needed across [startFrame, stopFrame) before deterministic MP4 encoding
+  // Return the exclusive end of a batch that fits entirely in the decoded cache.
+  // Stop between frames, leaving room for the last frame and outstanding preview requests.
   async function prefetchWindow(frames, portrait, mode, startFrame, stopFrame, signal, onProgress) {
     const aspect = portrait ? 1920 / 1080 : 1080 / 1920
     const maxZoom = mode === 'cached' ? 9 : 11
+    liveQueue.length = 0
+    notifyUpdate = null
     const keys = new Map()
+    let end = startFrame
 
-    for (let i = startFrame; i < stopFrame; i++) {
+    for (let i = startFrame; i < stopFrame && keys.size < 320; i++) {
+      end = i + 1
       const cx = frames.camX[i]
       const width = frames.width[i]
       const cy = adjustY(frames.camY[i], width, portrait)
@@ -309,33 +318,27 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
           let wx = x % n
           if (wx < 0) wx += n
           const k = `${z}-${wx}-${y}`
-          if (!gradedCache.has(k) && !missing.has(k) && !keys.has(k)) {
-            keys.set(k, [z, wx, y])
-            // Also include z-1 fallback parent if needed
-            if (z > 4) {
-              const pk = `${z - 1}-${wx >> 1}-${y >> 1}`
-              if (!gradedCache.has(pk) && !missing.has(pk) && !keys.has(pk)) {
-                keys.set(pk, [z - 1, wx >> 1, y >> 1])
-              }
-            }
-          }
+          if (!keys.has(k)) keys.set(k, [z, wx, y])
         }
       }
     }
 
-    const pending = Array.from(keys.values())
-    if (mode === 'satellite' && pending.length > tileLimit) {
-      throw new Error('This long route requires too many uncached map tiles at once. Choose a shorter date range first.')
+    // Refresh even warm entries or the next load could evict part of this batch.
+    const pending = []
+    for (const [key, tile] of keys) {
+      if (gradedCache.has(key)) putLru(key, gradedCache.get(key))
+      else if (mode !== 'cached' || demoTiles?.has(key)) pending.push(tile)
     }
-    if (!pending.length) return
-
-    onProgress?.(0, pending.length)
+    if (pending.length) onProgress?.(0, pending.length)
     let cursor = 0, completed = 0
     const workers = Array.from({ length: Math.min(4, pending.length) }, async () => {
       while (cursor < pending.length) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
         const [z, x, y] = pending[cursor++]
-        await fetchTile(z, x, y, mode)
+        const surface = await fetchTile(z, x, y, mode)
+        if (!surface && mode === 'satellite') {
+          throw new Error('Map detail is unavailable. Check your connection and retry, or choose a shorter date range.')
+        }
         completed++
         if (completed % 12 === 0 || completed === pending.length) {
           onProgress?.(completed, pending.length)
@@ -343,6 +346,7 @@ export function createTileAtlas({ demoTiles = null, tileLimit = 1800 } = {}) {
       }
     })
     await Promise.all(workers)
+    return end
   }
 
   return { draw, prefetchWindow }

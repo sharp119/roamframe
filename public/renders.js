@@ -1,5 +1,5 @@
 // Local IndexedDB vault for rendered clips and full films.
-// Stays 100% in the user's browser, caps at 8 items, and auto-clears after 24 hours.
+// Stays 100% in the user's browser, caps at 8 items, and prunes expired items on access.
 
 const DB_NAME = 'roamframe-renders-v1'
 const STORE = 'renders'
@@ -21,7 +21,7 @@ function openDb() {
         }
       }
       req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
+      req.onblocked = req.onerror = () => resolve(null)
     } catch {
       resolve(null)
     }
@@ -43,33 +43,38 @@ export function formatRemainingTtl(expiresAt, now = Date.now()) {
   return hours + 'h left'
 }
 
+// Request success can still be followed by a failed commit (for example, quota).
+async function withStore(db, run) {
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite')
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('Local storage unavailable'))
+      run(tx.objectStore(STORE))
+    })
+  } finally {
+    db.close()
+  }
+}
+
 export async function loadSavedRenders(now = Date.now()) {
   const db = await openDb()
-  if (!db) {
-    memoryFallback = memoryFallback.filter(r => r.expiresAt > now).sort((a, b) => b.createdAt - a.createdAt)
-    return [...memoryFallback]
+  memoryFallback = memoryFallback.filter(r => r.expiresAt > now)
+  const items = [...memoryFallback]
+  if (db) {
+    await withStore(db, store => {
+      const req = store.getAll()
+      req.onsuccess = () => {
+        const valid = req.result.sort((a, b) => b.createdAt - a.createdAt)
+        let kept = 0
+        for (const item of valid) {
+          if (!(item.expiresAt > now) || kept >= MAX_SAVED_RENDERS) store.delete(item.id)
+          else { items.push(item); kept++ }
+        }
+      }
+    })
   }
-  return new Promise(resolve => {
-    const tx = db.transaction(STORE, 'readwrite')
-    const store = tx.objectStore(STORE)
-    const req = store.getAll()
-    req.onsuccess = () => {
-      const all = Array.isArray(req.result) ? req.result : []
-      const valid = []
-      for (const item of all) {
-        if (!item?.expiresAt || item.expiresAt <= now) store.delete(item.id)
-        else valid.push(item)
-      }
-      valid.sort((a, b) => b.createdAt - a.createdAt)
-      while (valid.length > MAX_SAVED_RENDERS) {
-        const dropped = valid.pop()
-        store.delete(dropped.id)
-      }
-      tx.oncomplete = () => { db.close(); resolve(valid) }
-      tx.onerror = () => { db.close(); resolve(valid) }
-    }
-    req.onerror = () => { db.close(); resolve([]) }
-  })
+  return items.sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_SAVED_RENDERS)
 }
 
 export async function saveRenderedFilm(entry, now = Date.now()) {
@@ -87,45 +92,31 @@ export async function saveRenderedFilm(entry, now = Date.now()) {
     expiresAt: now + RENDER_TTL_MS,
     thumbBlob: entry.thumbBlob || null,
     posterBlob: entry.posterBlob || null,
+    clipPoster: entry.kind === '5s HD preview',
     videoBlob: entry.videoBlob
   }
   const db = await openDb()
-  if (!db) {
-    memoryFallback = [record, ...memoryFallback.filter(r => r.expiresAt > now)].slice(0, MAX_SAVED_RENDERS)
-    return record
+  if (db) {
+    try {
+      await withStore(db, store => store.put(record))
+      return { ...record, persisted: true }
+    } catch {
+      // Keep a downloadable copy for this tab if persistence was denied.
+    }
   }
-  await new Promise(resolve => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).put(record)
-    tx.oncomplete = () => { db.close(); resolve() }
-    tx.onerror = () => { db.close(); resolve() }
-  })
-  await loadSavedRenders(now)
+  record.persisted = false
+  memoryFallback = [record, ...memoryFallback.filter(r => r.expiresAt > now)].slice(0, MAX_SAVED_RENDERS)
   return record
 }
 
 export async function deleteSavedRender(id) {
+  memoryFallback = memoryFallback.filter(r => r.id !== id)
   const db = await openDb()
-  if (!db) {
-    memoryFallback = memoryFallback.filter(r => r.id !== id)
-    return
-  }
-  await new Promise(resolve => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).delete(id)
-    tx.oncomplete = () => { db.close(); resolve() }
-    tx.onerror = () => { db.close(); resolve() }
-  })
+  if (db) await withStore(db, store => store.delete(id))
 }
 
 export async function clearAllSavedRenders() {
   memoryFallback = []
   const db = await openDb()
-  if (!db) return
-  await new Promise(resolve => {
-    const tx = db.transaction(STORE, 'readwrite')
-    tx.objectStore(STORE).clear()
-    tx.oncomplete = () => { db.close(); resolve() }
-    tx.onerror = () => { db.close(); resolve() }
-  })
+  if (db) await withStore(db, store => store.clear())
 }

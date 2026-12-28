@@ -22,7 +22,7 @@
 
 **Roamframe** transforms a Google Maps Timeline export (`.json` or `.zip`) into an animated satellite travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
 
-Everything runs **client-side inside your browser tab**. Your location history, soundtrack files and rendered MP4 videos never leave your device.
+Your browser processes the Timeline file, music and video locally. With your consent, it requests satellite tiles from EOX, which can see your IP address and approximate travel areas. The demo uses bundled tiles.
 
 <div align="center">
   <img src="docs/formats.png" width="860" alt="16:9 Widescreen and 9:16 Vertical output formats side by side">
@@ -35,9 +35,9 @@ Everything runs **client-side inside your browser tab**. Your location history, 
 - **Zero-upload privacy**: Parses `.json` and `.zip` exports locally inside a dedicated Web Worker — no account, no cloud upload and no external geocoding requests.
 - **Hierarchical Journey Timeline & place curation**: Groups trips offline into **Month → City/Region → Sub-places & Dates** (or **City → Sub-places → Dates**) with multi-level checkboxes so you can untick any city, neighborhood or specific date before rendering.
 - **Travel Analytics Dashboard (`PDF` & `PNG` exports)**: Interactive 2D route footprint map, monthly distance chart, 365-day movement heatmap, transport mode split and 24-hour rhythm — downloadable as a multi-page A4 `PDF` report or high-resolution `PNG` infographic.
-- **65,000+ offline city & town labels**: Matches routes locally against a compressed GeoNames gazetteer using regional spatial bucketing so brief trips to distant towns always receive labels while automatically dodging neighboring names and the moving marker.
-- **Instant 1080p live preview & Share Card Studio**: Scrub and play any frame at native Full HD (`1920 × 1080` or `1080 × 1920`), render 5-second HD clips or full H.264 + AAC `.mp4` films via WebCodecs, export a 1080p Share Poster PNG and share across platforms.
-- **Persistent Recent Renders shelf**: Finished clips and films stay saved locally at the bottom of the page (auto-clearing after 24 hours) so pressing Back, switching formats or closing the player never loses a completed render.
+- **65,000+ offline city & town labels**: Matches routes locally against a compressed GeoNames gazetteer using regional spatial bucketing to prioritise distant stops. Coverage, zoom, label spacing and the number of stops affect which names appear.
+- **1080p live preview & Share Card Studio**: Scrub and play any frame at native Full HD (`1920 × 1080` or `1080 × 1920`), render 5-second HD clips or full H.264 + AAC `.mp4` films via WebCodecs, export a 1080p Share Poster PNG and share across platforms. Browsers without compatible WebCodecs may record in real time as MP4 or WebM. Frame rates below are targets.
+- **Persistent Recent Renders shelf**: The browser keeps up to eight videos when storage permits. Videos expire after 24 hours and are removed while the page is open or on your next visit. Download a permanent copy, especially if the app says “Only in this tab”.
 - **Local soundtrack mixer & endpoint privacy trim**: Mix your own MP3/WAV/M4A tracks with offset, looping, volume and fade envelopes, and optionally hide points within 1 km of trip endpoints.
 
 ---

@@ -561,7 +561,7 @@ export function decodeGazetteer(buffer) {
   return { total, worldCount, xs, ys, ranks, nameAt, head, next, CELL, COLS }
 }
 
-// Exact replica of journey_places() in TimelineFilm/route.py using the 65,353-city spatial hash index.
+// Select route labels from the offline spatial index.
 export function journeyPlaces(route, gaz) {
   const { ptx, pty } = route
   const n = ptx.length
@@ -578,7 +578,15 @@ export function journeyPlaces(route, gaz) {
   let unique = Array.from(cellMap.values())
   if (unique.length > 15000) {
     const step = Math.ceil(unique.length / 15000)
-    unique = unique.filter((_, idx) => idx % step === 0)
+    // A fixed stride alone can drop an entire short excursion. Keep the
+    // first sample in each scoring region as well as the regular samples.
+    const seenRegions = new Set()
+    unique = unique.filter(({ idx }, row) => {
+      const region = Math.floor(ptx[idx] / 45) + ',' + Math.floor(pty[idx] / 45)
+      const first = !seenRegions.has(region)
+      seenRegions.add(region)
+      return first || row % step === 0
+    })
   }
 
   const { xs, ys, ranks, nameAt, head, next, CELL, COLS, worldCount } = gaz

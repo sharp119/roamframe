@@ -213,10 +213,11 @@ export function createTileAtlas({ demoTiles = null } = {}) {
       if (gradedCache.has(key) || missing.has(key) || inflight.has(key)) continue
       activeWorkers++
       fetchTile(z, x, y, mode).then(surf => {
-        if (surf && notifyUpdate) notifyUpdate()
+        if (!surf) missing.add(key)
       }).catch(() => missing.add(key)).finally(() => {
         activeWorkers--
         pumpLiveQueue(mode)
+        notifyUpdate?.()
       })
     }
   }
@@ -258,7 +259,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
         return curZ === z
       }
       if (curZ === z) queueBackgroundTile(z, wx, y, mode)
-      else if (mode === 'satellite' && curZ >= 4) queueBackgroundTile(curZ, curX, curY, mode)
+      else if (mode === 'satellite' && curZ === z - 1 && curZ >= 4) queueBackgroundTile(curZ, curX, curY, mode)
       subX = (curX & 1) * 0.5 + subX * 0.5
       subY = (curY & 1) * 0.5 + subY * 0.5
       scale *= 2
@@ -327,7 +328,10 @@ export function createTileAtlas({ demoTiles = null } = {}) {
     const pending = []
     for (const [key, tile] of keys) {
       if (gradedCache.has(key)) putLru(key, gradedCache.get(key))
-      else if (mode !== 'cached' || demoTiles?.has(key)) pending.push(tile)
+      else if (mode !== 'cached' || demoTiles?.has(key)) {
+        missing.delete(key) // An explicit retry should also retry a failed preview request.
+        pending.push(tile)
+      }
     }
     if (pending.length) onProgress?.(0, pending.length)
     let cursor = 0, completed = 0
@@ -335,8 +339,9 @@ export function createTileAtlas({ demoTiles = null } = {}) {
       while (cursor < pending.length) {
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
         const [z, x, y] = pending[cursor++]
-        const surface = await fetchTile(z, x, y, mode)
-        if (!surface && mode === 'satellite') {
+        const surface = await fetchTile(z, x, y, mode).catch(() => null)
+        if (!surface) {
+          cursor = pending.length
           throw new Error('Map detail is unavailable. Check your connection and retry, or choose a shorter date range.')
         }
         completed++
@@ -349,5 +354,5 @@ export function createTileAtlas({ demoTiles = null } = {}) {
     return end
   }
 
-  return { draw, prefetchWindow }
+  return { draw, prefetchWindow, isLoading: () => activeWorkers > 0 || liveQueue.length > 0 }
 }

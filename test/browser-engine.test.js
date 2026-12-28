@@ -321,3 +321,18 @@ test('multi-page ISO PDF-1.4 report builder writes valid catalog, DCTDecode stre
     assert.equal(text.slice(offset, offset + objHeader.length), objHeader)
   })
 })
+
+test('large histories retain a single distant stop between sampled cells', () => {
+  const raw = gunzipSync(readFileSync(join(ROOT, 'public/assets/places.pack')))
+  const gaz = decodeGazetteer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+  const ptx = [], pty = []
+  // A dense grid in empty ocean followed by a brief visit and return.
+  for (let i = 0; i < 15001; i++) {
+    ptx.push(-15500 + (i % 125) * 2)
+    pty.push(1600 + Math.floor(i / 125) * 2)
+  }
+  const [x, y] = project(46.87, -113.99)
+  ptx.push(x, -15504)
+  pty.push(y, 1600)
+  assert.ok(journeyPlaces({ ptx, pty }, gaz).some(p => p.name === 'Missoula' && p.rank <= 1))
+})

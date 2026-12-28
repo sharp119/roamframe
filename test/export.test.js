@@ -43,3 +43,11 @@ test('only confirmed database commits count as persistent saves', async t => {
     assert.equal((await saveRenderedFilm(entry)).persisted, outcome === 'oncomplete')
   }
 })
+
+test('a missing satellite tile stops the export before a blank frame is recorded', async t => {
+  const previous = globalThis.fetch
+  globalThis.fetch = async () => ({ status: 404, ok: false })
+  t.after(() => { globalThis.fetch = previous })
+  const frames = { camX: [2], camY: [2], width: [130] }
+  await assert.rejects(createTileAtlas().prefetchWindow(frames, false, 'satellite', 0, 1), /Map detail is unavailable/)
+})

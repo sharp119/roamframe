@@ -297,7 +297,7 @@ async function renderSavedShelf() {
     saveLink.className = 'primary'
     saveLink.href = vUrl
     saveLink.download = item.filename
-    saveLink.innerHTML = '<svg viewBox="0 0 24 24"><use href="#downloadIcon"/></svg><span>Save MP4</span>'
+    saveLink.innerHTML = '<svg viewBox="0 0 24 24"><use href="#downloadIcon"/></svg><span></span>'
 
     saveLink.querySelector('span').textContent = item.videoBlob.type.includes('webm') ? 'Save WebM' : 'Save MP4'
     const delBtn = document.createElement('button')
@@ -426,14 +426,17 @@ async function switchStep(step, initialFrame = null) {
   $('toStudio').hidden = !isCurate
   $('toCurate').hidden = isCurate
 
-  if (isCurate && currentAnalytics) {
-    drawOverview(currentAnalytics)
-  } else if (!isCurate && studioDirty && data) {
+  if (!isCurate && studioDirty && data) {
     await rebuildStudioFilm(initialFrame)
   }
 }
 
-$('toCurate').onclick = $('openFullAnalytics').onclick = () => { switchStep('curate'); window.scrollTo(0, 0) }
+function editJourney() {
+  switchStep('curate')
+  if (currentAnalytics) drawOverview(currentAnalytics)
+  window.scrollTo(0, 0)
+}
+$('toCurate').onclick = $('openFullAnalytics').onclick = editJourney
 $('toStudio').onclick = () => { switchStep('studio'); window.scrollTo(0, 0) }
 
 // Grouping mode toggle in Step 1 (Month & Date vs. City & Sub-places)
@@ -802,7 +805,7 @@ function renderDashboard(analytics) {
   kpiBox.replaceChildren()
   const kpis = [
     ['Total distance', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
-    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, `${analytics.longestStreak} ${analytics.longestStreak === 1 ? 'day' : 'days'} in a row`],
+    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, analytics.longestStreak > 1 ? `${analytics.longestStreak} days in a row` : `${analytics.keptPointsCount.toLocaleString()} GPS points`],
     ['Regions', analytics.hubCount.toLocaleString(), `${analytics.subPlaceCount} local areas`],
     ['Farthest stop', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'One region'],
     ['Peak month', analytics.peakMonth ? analytics.peakMonth.short + ' ' + analytics.peakMonth.ym.slice(0, 4) : '—', analytics.peakMonth ? `${Math.round(analytics.peakMonth.km).toLocaleString()} km · ${analytics.peakMonth.daysCount}d` : '—'],
@@ -827,7 +830,7 @@ function renderDashboard(analytics) {
   for (const m of months) {
     const col = document.createElement('div')
     col.className = 'mBarCol'
-    col.title = `${m.label}: ${m.km.toFixed(1)} km across ${m.daysCount} days`
+    col.title = `${m.label}: ${m.km.toFixed(1)} km across ${m.daysCount} ${m.daysCount === 1 ? 'day' : 'days'}`
     const val = document.createElement('span')
     val.className = 'mBarVal'
     val.textContent = m.km >= 1 ? Math.round(m.km).toLocaleString() : ''
@@ -1052,7 +1055,7 @@ window.addEventListener('popstate', () => {
   }
   if (!$('editor').hidden) {
     if (activeStep === 'studio') {
-      switchStep('curate')
+      editJourney()
       history.pushState({ editor: true }, '', '#editor')
       return
     }
@@ -1184,7 +1187,7 @@ async function loadProject(input, demo, restore = null) {
 function drawPreview() {
   if (aborter) return
   const sharp = renderer.renderFrame($('preview'), position, scheduleRedraw)
-  $('resolution').textContent = sharp ? '1080p' : 'Loading map detail…'
+  $('resolution').textContent = sharp ? '1080p' : atlas.isLoading() ? 'Loading map detail…' : 'Reduced map detail'
 }
 
 function scheduleRedraw() {
@@ -1246,10 +1249,11 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
     currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
     studioDirty = true
     $('analyticsBody').hidden = false
+    const analytics = currentAnalytics
     await switchStep(targetStep, initialFrame)
+    if (analytics !== currentAnalytics) return
     renderTrees()
-    renderDashboard(currentAnalytics)
-
+    renderDashboard(analytics)
   } catch (e) {
     windowSamples = []
     currentHierarchy = null
@@ -1308,9 +1312,22 @@ async function rebuildStudioFilm(initialFrame = null) {
     const gaz = await loadGazetteer()
     const portrait = opt.format === 'tall'
     fps = portrait ? 60 : 30
-    const acts = $('trim').checked ? [] : filterCuratedActivities(data.activities, samples, excludedLeaves)
+    const acts = $('trim').checked ? [] : currentAnalytics.excludedLeavesCount
+      ? filterCuratedActivities(data.activities, samples, excludedLeaves)
+      : data.activities
     engineRoute = prepareRoute(samples, acts, $('period').value)
-    const places = journeyPlaces(engineRoute, gaz)
+    // Background city labels can otherwise reintroduce a deliberately hidden stop.
+    const hiddenNames = new Set()
+    for (const leaf of currentAnalytics.excludedLeaves) {
+      hiddenNames.add(leaf.hub)
+      hiddenNames.add(leaf.sub)
+    }
+    for (const leaf of currentHierarchy.leaves) {
+      if (excludedLeaves.has(leaf.id)) continue
+      hiddenNames.delete(leaf.hub)
+      hiddenNames.delete(leaf.sub)
+    }
+    const places = journeyPlaces(engineRoute, gaz).filter(place => !hiddenNames.has(place.name))
     engineFrames = planFrames(engineRoute, portrait, opt.duration, fps)
     atlas ??= createTileAtlas(isDemo ? { demoTiles: await loadDemoTiles() } : {})
     renderer = createFilmRenderer({

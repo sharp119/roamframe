@@ -15,6 +15,7 @@ map-cache/
 output/
 exports/
 private/
+notes/
 .local
 .local/
 
@@ -61,13 +62,3 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
-
-# Private internal planning, architecture, cost, deployment and agent notes
-AGENTS.md
-ARCHITECTURE.md
-COSTS.md
-DEPLOYMENT.md
-IDEAS.md
-RESEARCH.md
-ROADMAP.md
-TEST_REPORT.md

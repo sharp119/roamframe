@@ -1,48 +1,102 @@
-# Roamframe (`browser-engine` · 100% Client-Side Edition)
+<div align="center">
+  <img src="docs/logo.svg" width="84" height="84" alt="Roamframe compass mark">
+  <h1>Roamframe</h1>
+  <p><strong>Turn your Google Maps Timeline into a cinematic 1080p travel film — 100% in your browser.</strong></p>
+  <p>
+    <a href="#quick-start"><img src="https://img.shields.io/badge/compute-100%25_on--device-0b252e?style=flat-square&labelColor=061318&color=8ff3db" alt="100% on-device compute"></a>
+    <a href="#export-formats"><img src="https://img.shields.io/badge/video-1080p_H.264_%2B_AAC_MP4-0b252e?style=flat-square&labelColor=061318&color=5bd2ff" alt="1080p H.264 + AAC MP4"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b252e?style=flat-square&labelColor=061318&color=ffd245" alt="MIT License"></a>
+  </p>
+</div>
 
-Turn your Google Maps Timeline export (`.json` or `.zip`) into a cinematic 1080p travel film — **rendered 100% inside the user's browser with zero server compute, zero uploads and instant static hosting on Vercel**.
+<br>
 
-This branch ports the entire Python **TimelineFilm** engine (Web Mercator camera physics, GPS bounce-spike cleaning, curved flight arcs, 65,353-place offline GeoNames regional gazetteer, EOX Sentinel-2 unsharp mask + cinema LUT grading, Skia-equivalent HUD/odometer, and H.264 + AAC fast-start MP4 encoding) directly into modern browser APIs.
+<div align="center">
+  <img src="docs/demo.gif" width="760" alt="Animated preview of a fictional year of travel through the Alps rendered by Roamframe">
+  <p><sub><em>Synthetic demo route across the Alps (fictional coordinates · EOxCloudless Sentinel-2 mosaic)</em></sub></p>
+</div>
 
-## Quick start
+---
 
-Requires **Node.js 24.2+** (no Python or FFmpeg installation needed to run or deploy the web app!).
+## Overview
+
+**Roamframe** transforms a Google Maps Timeline export (`.json` or `.zip`) into an animated satellite travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
+
+Everything runs **client-side inside your browser tab**. Your location history, soundtrack files and rendered MP4 videos never leave your device.
+
+<div align="center">
+  <img src="docs/formats.png" width="860" alt="16:9 Widescreen and 9:16 Vertical output formats side by side">
+</div>
+
+---
+
+## Highlights
+
+- **Zero-upload privacy**: Parses `.json` and `.zip` exports locally inside a dedicated Web Worker — no account, no cloud upload and no external geocoding requests.
+- **65,000+ offline city & town labels**: Matches routes locally against a compressed GeoNames gazetteer using regional spatial bucketing so brief trips to distant towns always receive labels while automatically dodging neighboring names and the moving marker.
+- **Instant 1080p live preview**: Scrub and play any frame at native Full HD (`1920 × 1080` or `1080 × 1920`) with cinema-graded Sentinel-2 satellite tiles cached in your browser.
+- **5-second HD test clips & full exports**: Hardware-accelerated WebCodecs H.264 + 48 kHz stereo AAC encoding outputs fast-start `.mp4` files ready for desktop players, Reels, Shorts and messaging apps.
+- **Persistent Recent Renders shelf**: Finished clips and films stay saved locally at the bottom of the page (auto-clearing after 24 hours) so pressing Back, switching formats or closing the player never loses a completed render.
+- **Local soundtrack mixer & endpoint privacy trim**: Mix your own MP3/WAV/M4A tracks with offset, looping, volume and fade envelopes, and optionally hide points within 1 km of trip endpoints.
+
+---
+
+## Export Formats
+
+| Format | Resolution | Frame Rate | Default Length | Best For |
+| :--- | :--- | :--- | :--- | :--- |
+| **16:9 · Wide** | `1920 × 1080` | `30 fps` | `3 minutes` *(5–180s selectable)* | Desktop, TV, YouTube |
+| **9:16 · Vertical** | `1080 × 1920` | `60 fps` | `90 seconds` *(5–180s selectable)* | Reels, Shorts, Stories, Mobile |
+
+---
+
+## Quick Start
+
+Requires **Node.js 24.2+**. Zero third-party npm packages are required.
 
 ```sh
-# Build obfuscated static production bundle into dist/
-npm run build
-
-# Or run the local preview server at http://127.0.0.1:4173
+# Run the local preview server at http://127.0.0.1:4173
 npm start
 ```
 
-## Deploy to Vercel (Zero Backend · Private Source)
+To build a self-contained static `dist/` folder that can be served by **any** static web server or CDN (Cloudflare Pages, Nginx, Caddy, Netlify, GitHub Pages, Vercel, S3, etc.):
 
-1. Keep your GitHub repository **Private** so your full readable source files, architecture notes and reference Python scripts are never publicly exposed.
-2. Import the repository in **Vercel** — [vercel.json](vercel.json) automatically runs `npm run build` and deploys **only `dist/`**:
-   - Comment-stripped, symbol-mangled bundles (`a.<hash>.js` ~84 KiB raw / ~26 KiB gzipped, `w.<hash>.js` ~10 KiB raw) with **zero source maps (`.map`)**.
-   - Binary Structure-of-Arrays offline gazetteer (`assets/places.pack`, `720.5 KiB` for 65,353 places) and indexed Alps demo tile archive (`assets/demo-tiles.pack`, `2.81 MiB`, loaded only when **Try demo** is clicked).
-   - Strict `Content-Security-Policy` and immutable asset caching headers.
+```sh
+npm run build
+```
 
-## What runs in the user's browser
-
-- **Direct `.json` & `.zip` import ([public/worker.js](public/worker.js), [public/zip.js](public/zip.js))**: Parses Android/iOS device `semanticSegments`, `rawSignals`, `Records.json`, legacy monthly Takeout files and deflated `.zip` archives inside an isolated Web Worker.
-- **1:1 `TimelineFilm` camera & 65k-place matcher ([public/engine-plan.js](public/engine-plan.js))**: Exact Web Mercator projection, GPS bounce-spike filtering, 101-point flight arcs, `6×` Gaussian path smoothing, `O(N)` monotonic-deque maximum zoom filter, 3-level Ramer-Douglas-Peucker trail LODs, and 45 km regional place anchoring.
-- **Cinema-graded satellite mosaic ([public/engine-tiles.js](public/engine-tiles.js))**: Direct CORS tile fetching from EOX Sentinel-2 cloudless (`tiles.maps.eox.at`), persistent browser `CacheStorage` with one-click cache clearing, and separable Gaussian unsharp masking + warm-teal cinema LUT grading.
-- **Instant 60fps 1080p Canvas HUD ([public/engine-draw.js](public/engine-draw.js))**: Multi-month decaying trails, 4-stage glowing wake + white filament, pulsing radial orb, neighbor-aware & marker-dodging city labels, compass rose, north wedge, sliding chapter titles, 12-month ruler and tabular kilometre odometer.
-- **Hardware WebCodecs MP4 export ([public/engine-mp4.js](public/engine-mp4.js))**: Frame-accurate offline H.264 (`avc1`) + 48 kHz stereo AAC (`mp4a`) encoding with B-frame `ctts` support and a zero-dependency fast-start (`moov`-first) ISO-BMFF `.mp4` muxer for both **5-second HD preview clips** and **full 5,400-frame films**.
-
-## Running tests
+Run the automated test suite (`ffprobe` optional for MP4 stream inspection):
 
 ```sh
 npm test
 ```
 
-Runs 27 automated Node tests including Python-vs-JS numerical camera parity, 65k-city binary unpacking, `ffprobe` validation of muxed H.264 + AAC `.mp4` containers, in-memory `.zip` extraction and VM execution of the mangled `dist/` production bundle.
+> Looking for the standalone local Python + Skia + FFmpeg command-line renderer? Check out the [`python-renderer`](../../tree/python-renderer) branch.
 
-## Licence & credits
+---
 
-Code uses the [MIT License](LICENSE) (or proprietary terms if kept private by the copyright holder prior to redistribution; third-party font and map notices in [LICENSES.md](LICENSES.md) must always remain preserved in `dist/` and UI credits):
-- Satellite imagery: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (modified Copernicus Sentinel data 2025) under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (non-commercial).
-- Place data: [GeoNames](https://www.geonames.org/) (`cities5000`) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- Fonts: DM Sans, DM Mono, Space Grotesk and Lora under SIL Open Font License 1.1.
+## Getting Your Google Maps Timeline File
+
+Click **How do I get my Timeline?** inside the app for step-by-step instructions:
+
+1. **Android**: `Settings` → search **Location** → `Location services` → `Timeline` → `Export Timeline data`.
+2. **iPhone / iPad**: `Google Maps` → profile icon → `Settings` → `Personal content` → `Export Timeline data`.
+3. **Import**: Drag and drop the exported `.json` (or Takeout `.zip`) onto Roamframe, or click **Try demo** to explore the bundled fictional Alps journey offline.
+
+---
+
+## Contributing & Security
+
+Contributions, bug reports and feature suggestions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) and [SECURITY.md](SECURITY.md).
+
+**Privacy rule for contributors**: Always reproduce bugs and capture screenshots with **Try demo** or synthetic coordinates. Never upload personal Timeline exports, real home/work coordinates or private videos to issues or pull requests.
+
+---
+
+## Licence & Attribution
+
+Code is licensed under the [MIT License](LICENSE). Map imagery, place data and fonts carry separate licences documented in [LICENSES.md](LICENSES.md):
+
+- **Satellite imagery**: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025), adapted under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for personal, non-commercial use.
+- **Offline city data**: [GeoNames](https://www.geonames.org/) (`cities5000`) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), plus public-domain IANA `tzdb` anchors.
+- **Typography**: DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License 1.1.

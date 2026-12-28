@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#050e12">
 <title>Roamframe — Make a travel film from Google Maps Timeline</title>
-<meta name="description" content="Turn your Google Maps Timeline into an animated travel film. Preview, add music and export on your device, with no account.">
+<meta name="description" content="Turn your Google Maps Timeline into an animated 1080p travel film directly in your browser, with zero uploads or account.">
 <meta property="og:title" content="Roamframe · Your year, in motion">
-<meta property="og:description" content="Make a travel film from your Google Maps Timeline, right on your device.">
+<meta property="og:description" content="Make a cinematic travel film from your Google Maps Timeline, 100% on your device.">
 <meta property="og:type" content="website">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
@@ -26,16 +26,16 @@
   <nav>
     <button data-open="instructions">How it works</button>
     <button data-open="privacy">Privacy</button>
-    <span id="visits" hidden title="Visits on this local server"><svg><use href="#eye"/></svg><span></span></span>
+    <span id="visits" hidden title="Visits on this server"><svg><use href="#eye"/></svg><span></span></span>
   </nav>
 </header>
 <main>
-<input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="file" accept=".json,.zip,application/json,application/zip" hidden>
 <section id="landing">
   <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
   <div class="wrap intro">
     <h1>Your year,<br><em>in motion<span>.</span></em></h1>
-    <p>Turn your Google Maps Timeline into a cinematic travel film.</p>
+    <p>Turn your Google Maps Timeline into a cinematic travel film — rendered privately in your browser.</p>
     <div class="actions">
       <button class="primary import"><svg><use href="#upload"/></svg>Import Timeline</button>
       <button class="outline demo"><svg><use href="#play"/></svg>Try demo</button>
@@ -56,14 +56,14 @@
   </div>
 </section>
 <section id="strip" class="wrap">
-  <span><svg><use href="#lock"/></svg> Your Timeline file stays on this device.</span>
+  <span><svg><use href="#lock"/></svg> 100% in-browser rendering · Zero server uploads.</span>
   <span>Free to use <b>·</b> No account needed</span>
 </section>
 <section id="editor" class="wrap" hidden>
   <div class="editorHead"><button id="back">← Start over</button><span class="eyebrow" id="source"></span><button class="import">Change file</button></div>
   <div class="workspace">
     <div class="monitor">
-      <div id="screen"><img id="preview" hidden alt="Current frame of your travel film"><div id="loading" role="status"><p id="empty"></p><button id="retry" class="outline" hidden>Refresh preview</button></div></div>
+      <div id="screen"><canvas id="preview" hidden aria-label="Current frame of your travel film"></canvas><div id="loading" role="status"><p id="empty"></p><button id="retry" class="outline" hidden>Refresh preview</button></div></div>
       <div class="timeline">
         <button id="playback" aria-label="Play preview"><svg><use href="#play"/></svg></button>
         <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="Seek through film">
@@ -89,7 +89,7 @@
       <label>Film title<input type="text" id="title" value="Travels" maxlength="12"></label>
       <p id="spec" class="note"></p>
       <details><summary>Music <small id="sound">Off</small></summary>
-        <p class="note">Add songs you have permission to use. Music stays on this device. Short tracks loop.</p>
+        <p class="note">Add songs you have permission to use. Music stays in your browser. Short tracks loop.</p>
         <input type="file" multiple id="audioFiles" accept="audio/*" aria-label="Add local music">
         <div id="library" hidden>
           <input id="search" type="search" placeholder="Search your tracks" aria-label="Search music">
@@ -106,6 +106,8 @@
       <details id="privacyPanel"><summary>Privacy</summary>
         <label><input id="trim" type="checkbox">Hide points within 1 km of both ends</label>
         <p class="note">This also removes return visits near those points. Connecting lines may still cross these areas. Review the whole film before sharing.</p>
+        <button type="button" id="clearCache" class="outline small">Clear cached map tiles</button>
+        <p id="cacheStatus" class="note" role="status"></p>
       </details>
       <button class="primary" id="export">Export film <svg><use href="#arrow"/></svg></button>
       <p class="note" id="codec"></p>
@@ -124,16 +126,16 @@
       <a id="unsub" hidden>Save this link to unsubscribe</a>
     </form>
   </div>
-  <div class="fineprint"><span>Roamframe · Open source</span><button data-open="terms">Terms &amp; credits</button><button data-open="privacy">Privacy &amp; cookies</button></div>
+  <div class="fineprint"><span>Roamframe · Private in-browser film maker</span><button data-open="terms">Terms &amp; credits</button><button data-open="privacy">Privacy &amp; cookies</button></div>
 </footer>
-<div id="drop" hidden>Drop your Timeline JSON here</div>
+<div id="drop" hidden>Drop your Timeline JSON or ZIP here</div>
 <dialog id="instructions">
   <button class="close" aria-label="Close">×</button>
   <h2>How it works</h2>
   <ol>
     <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
-    <li><strong>Import the JSON.</strong> Choose it here or drop it on this page. Your browser reads it locally.</li>
-    <li><strong>Make it yours.</strong> Pick dates, a format and a soundtrack. Preview the route, check for private stops and export your film.</li>
+    <li><strong>Drop the JSON or ZIP.</strong> Choose it here or drop it on this page. Everything runs locally inside your browser tab.</li>
+    <li><strong>Make it yours.</strong> Pick dates, a format and a soundtrack. Scrub at Full HD, test a 5-second clip and export your MP4 on-device.</li>
   </ol>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
@@ -146,29 +148,28 @@
     <li><strong>Tap Location services</strong><span>Scroll down if you don’t see it. On some phones you can search for “Timeline” directly.</span></li>
     <li><strong>Choose Timeline</strong><span>Select the Google account that recorded your trips if prompted.</span></li>
     <li><strong>Tap Export Timeline data</strong><span>Tap Continue and choose a folder such as Downloads.</span></li>
-    <li><strong>Save and import</strong><span>Tap Save. Return here and import the JSON file.</span></li>
+    <li><strong>Save and import</strong><span>Tap Save. Return here and import the JSON (or ZIP) file.</span></li>
   </ol>
   <ol id="ios" class="steps">
     <li><strong>Open Google Maps</strong><span>Tap your profile picture or initial at the top right.</span></li>
     <li><strong>Tap Settings</strong><span>Find Account settings.</span></li>
     <li><strong>Open Personal content</strong><span>Scroll down to Location settings.</span></li>
     <li><strong>Tap Export Timeline data</strong><span>Choose Save to Files and select a folder.</span></li>
-    <li><strong>Save and import</strong><span>Tap Save, then import the JSON file here.</span></li>
+    <li><strong>Save and import</strong><span>Tap Save, then import the JSON (or ZIP) file here.</span></li>
   </ol>
   <ol id="desktop" class="steps">
     <li><strong>Start on your phone</strong><span>Choose Android or iPhone above for the steps on the phone that recorded your trips.</span></li>
-    <li><strong>Move the JSON to your computer</strong><span>Use a cable or AirDrop to transfer your saved file privately.</span></li>
-    <li><strong>Import your Timeline</strong><span>Choose Import Timeline. Look for Timeline.json or location-history.json.</span></li>
+    <li><strong>Move the file to your computer</strong><span>Use a cable or AirDrop to transfer your saved file privately.</span></li>
+    <li><strong>Import your Timeline</strong><span>Choose Import Timeline. Drop Timeline.json, location-history.json, or a Takeout .zip archive.</span></li>
   </ol>
   <details><summary>Missing the export or some trips?</summary><p>Update Google Maps and check Your Timeline on the original phone and account. Menu names vary by version. If Timeline was off, or visits were deleted, past trips may be unavailable. You can still try the demo.</p></details>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
-  <p>This tab reads your file and sends selected route points and any mixed soundtrack to TimelineFilm on this computer. Preview data is released on Start over or after 15 minutes of inactivity. Export files are removed after transfer. With your permission, the map requests imagery from EOX. The Alps demo includes offline satellite tiles. EOX can see your IP and approximate route areas. Cached tiles remain in .local/map-cache until you remove them. No location permission, Google sign-in, cookies or analytics.</p>
-  <p>Start over or close this tab to release the project. Your original files and saved downloads remain on your device. Videos can reveal sensitive places even with labels hidden. Check the preview before sharing.</p>
-  <p>In server mode, the local database keeps a visit count and last visit time. Visits less than 30 minutes apart count together across this instance. No IP address or browser ID is stored.</p>
-  <p>If you opt in, the local list stores your email, consent time and a hash of your removal code until you unsubscribe or delete the local database. Save your removal link. No emails are sent in this version.</p>
+  <p>Your Timeline JSON/ZIP, audio tracks, route planning and MP4 encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
+  <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
+  <p>Start over or close this tab to release the in-memory project. Exported videos can still reveal sensitive places even with endpoint trimming enabled — review the preview before sharing.</p>
 </dialog>
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
   <p>Use only files you have permission to process and share. Make sure any soundtrack is cleared for your use. This tool is provided as is. Distances, inferred paths and nearby place names are approximate. Never use it for navigation.</p>
@@ -176,9 +177,9 @@
   <p>Roamframe is independent and is not affiliated with Google. The demonstration trip is fictional.</p>
 </dialog>
 <dialog id="permission">
-<h2>Prepare your travel map?</h2>
-<p>Your Timeline file stays on this computer. The local renderer uses the selected points for previews and exports.</p>
-<p id="tilesNotice">Loading the map for this project requests satellite tiles from EOX. The requests reveal your IP and approximate travel areas. Tiles stay in the local cache. Personal use only under CC BY-NC-SA 4.0.</p>
+<h2>Load satellite map tiles?</h2>
+<p>Your Timeline file stays inside your browser — nothing is uploaded to Roamframe servers.</p>
+<p id="tilesNotice">Rendering satellite maps requests imagery directly from EOX (tiles.maps.eox.at), which reveals your IP address and approximate travel areas to EOX. Tiles are cached locally in your browser. Personal, non-commercial use only under CC BY-NC-SA 4.0.</p>
 <div class="actions"><button class="primary" id="proceed">Load map</button><button class="outline close">Cancel</button></div>
 </dialog>
 <dialog id="status"><h2 id="heading"></h2><p id="message" role="status"></p>

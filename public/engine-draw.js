@@ -1,0 +1,491 @@
+// Exact browser Canvas 2D replica of TimelineFilm/draw.py (Skia compositor):
+// 12-month trail palette, multi-LOD simplified history, 4-stage glowing wake + white filament,
+// pulsing radial orb, neighbor-aware & marker-dodging city labels, vignette gradients,
+// 16-ray compass rose, north wedge, sliding chapter transitions, tabular odometer, and 12-month ruler.
+
+import { ease, buildChapters, simplifyPolyline } from './engine-plan.js'
+
+const WHITE = '#fffef6'
+const INK = '#02101a'
+const PAL = [
+  '#ffb236', '#f75f9a', '#39e7fc', '#aaff65',
+  '#ff745c', '#ff57bf', '#ffd245', '#00efd6',
+  '#b69aff', '#5bd2ff', '#ff8069', '#d2fb56'
+]
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+
+function hexRgba(hex, alpha) {
+  const a = Math.max(0, Math.min(1, alpha))
+  const r = parseInt(hex.slice(1, 3), 16)
+  const g = parseInt(hex.slice(3, 5), 16)
+  const b = parseInt(hex.slice(5, 7), 16)
+  return `rgba(${r},${g},${b},${a.toFixed(4)})`
+}
+
+function fontSpec(face, size) {
+  if (face === 0) return `700 ${size}px Sans, sans-serif`
+  if (face === 1) return `400 ${size}px Mono, monospace`
+  if (face === 2) return `700 ${size}px Space, sans-serif`
+  return `400 ${size}px Lora, Georgia, serif`
+}
+
+function daysInMonth(year, month0) {
+  return new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate()
+}
+
+function formatOffsetDate(baseMs, offsetMin, sec) {
+  // Shift epoch by offsetMin so UTC getters yield exact local wall-clock calendar fields
+  const d = new Date(baseMs + sec * 1000 + offsetMin * 60000)
+  const year = d.getUTCFullYear()
+  const month = d.getUTCMonth()
+  const day = d.getUTCDate()
+  const hour = d.getUTCHours()
+  const minute = d.getUTCMinutes()
+  const dd = String(day).padStart(2, '0')
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    short: `${dd} ${MONTHS[month]}`,
+    full: `${dd} ${MONTHS[month]} ${year}`
+  }
+}
+
+function searchRight(arr, val) {
+  let lo = 0, hi = arr.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (arr[mid] <= val) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+export function createFilmRenderer({ route, frames, places, portrait, fps, title, mode, atlas }) {
+  const W = portrait ? 1080 : 1920
+  const H = portrait ? 1920 : 1080
+  const centerX = W * 0.5
+  const centerY = H * (portrait ? 0.5 : 0.456)
+  const upperTitle = title.toUpperCase()
+  const totalFrames = frames.t.length
+
+  // Precompute neighbor-aware static label placement sides matching TimelineFilm/draw.py
+  const locSides = places.map((p, idx) => {
+    let below = false, shiftX = 0.0
+    for (let j = 0; j < idx; j++) {
+      const q = places[j]
+      const dyKm = p.y - q.y
+      const dxKm = p.x - q.x
+      if (dyKm >= -5 && dyKm < 65 && Math.abs(dxKm) < 95) {
+        below = true
+        break
+      }
+      if (Math.abs(dyKm) < 35 && Math.abs(dxKm) > 0 && Math.abs(dxKm) < 95 && shiftX === 0.0) {
+        shiftX = dxKm > 0 ? 0.28 : -0.28
+      }
+    }
+    return { below, shiftX }
+  })
+
+  const chap = buildChapters(frames, places, fps)
+  const chapterIdx = Int32Array.from(chap.map(c => c[0]))
+
+  const dates = new Array(totalFrames)
+  const frameMonths = new Uint8Array(totalFrames)
+  for (let i = 0; i < totalFrames; i++) {
+    const d = formatOffsetDate(route.baseMs, route.offset, frames.tx[i])
+    dates[i] = d
+    frameMonths[i] = d.month
+  }
+  const firstD = dates[0], lastD = dates[totalFrames - 1]
+  const period = `${firstD.year !== lastD.year ? firstD.full : firstD.short}  –  ${lastD.full}`
+
+  // Precompute multi-scale Ramer-Douglas-Peucker history chunks by month and 0.8s intervals
+  const history = []
+  const tn = route.tn
+  const tnMonths = new Uint8Array(tn.length)
+  for (let i = 0; i < tn.length; i++) {
+    tnMonths[i] = formatOffsetDate(route.baseMs, route.offset, tn[i]).month
+  }
+  const splits = [0]
+  for (let i = 1; i < tn.length; i++) {
+    if (tnMonths[i] !== tnMonths[i - 1]) splits.push(i)
+  }
+  if (splits[splits.length - 1] !== tn.length - 1) splits.push(tn.length - 1)
+
+  for (let s = 0; s < splits.length - 1; s++) {
+    let first = splits[s]
+    const stop = splits[s + 1]
+    const month = tnMonths[first]
+    while (first < stop) {
+      let last = searchRight(frames.fulltick, frames.fulltick[first] + 0.8) - 1
+      if (last <= first) last = first + 1
+      if (last > stop) last = stop
+      history.push({
+        first,
+        last,
+        month,
+        lods: [
+          simplifyPolyline(route.ptx, route.pty, first, last, 0.055),
+          simplifyPolyline(route.ptx, route.pty, first, last, 0.58),
+          simplifyPolyline(route.ptx, route.pty, first, last, 2.2)
+        ]
+      })
+      first = last
+    }
+  }
+
+  function measureText(ctx, str, face, size) {
+    ctx.font = fontSpec(face, size)
+    return ctx.measureText(str).width
+  }
+
+  function drawText(ctx, s, x, y, size, face = 0, alpha = 1, align = 0, col = WHITE, halo = 0, spacing = 0) {
+    if (alpha <= 0.004 || !s) return
+    ctx.font = fontSpec(face, size)
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = 'left'
+    const totalW = ctx.measureText(s).width + (s.length > 1 ? (s.length - 1) * spacing : 0)
+    let px = x - align * totalW
+
+    if (spacing) {
+      ctx.fillStyle = hexRgba(col, alpha)
+      for (const ch of s) {
+        ctx.fillText(ch, px, y)
+        px += ctx.measureText(ch).width + spacing
+      }
+    } else {
+      if (halo > 0) {
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.lineWidth = halo
+        ctx.strokeStyle = hexRgba(INK, alpha * 0.88)
+        ctx.strokeText(s, px, y + 1)
+      }
+      ctx.fillStyle = hexRgba(col, alpha)
+      ctx.fillText(s, px, y)
+    }
+  }
+
+  function drawGrad(ctx, y1, y2, vals) {
+    const g = ctx.createLinearGradient(0, y1, 0, y2)
+    for (let i = 0; i < vals.length; i++) {
+      g.addColorStop(i / (vals.length - 1), `rgba(1,9,19,${vals[i]})`)
+    }
+    ctx.fillStyle = g
+    ctx.fillRect(0, Math.min(y1, y2), W, Math.abs(y2 - y1))
+  }
+
+  function drawRoutes(ctx, i, sc, tipX, tipY, col) {
+    const current = frames.t[i]
+    const endpt = searchRight(frames.fulltick, current)
+    const sw = (portrait ? 4.1 : 3.1) + frames.z[i] * 1.75
+    const lodIdx = sc > 4 ? 0 : sc > 1.4 ? 1 : 2
+    const cx = frames.camX[i], cy = frames.camY[i]
+
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.lineWidth = sw
+
+    for (let h = 0; h < history.length; h++) {
+      const seg = history[h]
+      if (seg.first >= endpt) break
+      const age = Math.max(0, current - frames.fulltick[seg.last])
+      let strength = 0.48 + 0.38 * frames.z[i] + (0.47 - 0.38 * frames.z[i]) * Math.exp(-age / 3.3)
+      if (seg.month === frameMonths[i]) strength += 0.13 * (1 - frames.z[i])
+      ctx.strokeStyle = hexRgba(PAL[seg.month], Math.min(1, strength))
+      ctx.beginPath()
+      if (seg.last < endpt) {
+        const pts = seg.lods[lodIdx]
+        for (let k = 0; k < pts.length; k += 2) {
+          const sx = (pts[k] - cx) * sc + centerX
+          const sy = (pts[k + 1] - cy) * sc + centerY
+          if (k === 0) ctx.moveTo(sx, sy)
+          else ctx.lineTo(sx, sy)
+        }
+      } else {
+        for (let k = seg.first; k < endpt; k++) {
+          const sx = (route.ptx[k] - cx) * sc + centerX
+          const sy = (route.pty[k] - cy) * sc + centerY
+          if (k === seg.first) ctx.moveTo(sx, sy)
+          else ctx.lineTo(sx, sy)
+        }
+        ctx.lineTo(tipX, tipY)
+      }
+      ctx.stroke()
+    }
+
+    // Bright moving wake with fine inner light filament
+    const nWake = Math.round(fps * (portrait ? 0.29 : 0.51))
+    const wStart = Math.max(0, i - nWake)
+    const wLen = i - wStart + 1
+    if (wLen < 2) return
+    const stages = [[0, 0.25, 0.32], [0.25, 0.5, 0.53], [0.5, 0.75, 0.77], [0.75, 1, 1]]
+    const layers = [[22, 0.09], [12, 0.23], [6.3, 0.95]]
+
+    for (const [a, b, op] of stages) {
+      const s0 = wStart + Math.floor((wLen - 1) * a)
+      const s1 = wStart + Math.floor((wLen - 1) * b)
+      if (s1 <= s0) continue
+      ctx.beginPath()
+      for (let k = s0; k <= s1; k++) {
+        const sx = (frames.pathX[k] - cx) * sc + centerX
+        const sy = (frames.pathY[k] - cy) * sc + centerY
+        if (k === s0) ctx.moveTo(sx, sy)
+        else ctx.lineTo(sx, sy)
+      }
+      for (const [thick, al] of layers) {
+        ctx.lineWidth = thick
+        ctx.strokeStyle = hexRgba(col, al * op)
+        ctx.stroke()
+      }
+      ctx.lineWidth = 2.15
+      ctx.strokeStyle = hexRgba(WHITE, 0.78 * op)
+      ctx.stroke()
+    }
+  }
+
+  function drawLabels(ctx, i, sc, tipX, tipY) {
+    const used = []
+    const cx = frames.camX[i], cy = frames.camY[i], zi = frames.z[i]
+    const sizes = portrait ? [35, 30, 27, 25, 23] : [32, 27, 25, 23, 21]
+    const scMin = [0, 0.33, 1.25, 4.7, 13]
+    const scDen = [0.4, 0.33, 0.85, 2.7, 5]
+
+    for (let idx = 0; idx < places.length; idx++) {
+      const p = places[idx]
+      let x = (p.x - cx) * sc + centerX
+      const y = (p.y - cy) * sc + centerY
+      if (x < 0 || y < 0 || x > W || y > H) continue
+      let fs = sizes[p.rank]
+      if (portrait && zi > 0.01) fs = Math.round(fs * (1 - 0.13 * zi))
+      const tw = measureText(ctx, p.name, 0, fs)
+      const side = locSides[idx]
+      x += side.shiftX * tw
+      let yy = side.below ? y + fs + 16 : y - 19
+
+      if (Math.abs(x - tipX) < tw * 0.5 + 34 && Math.abs(yy - fs * 0.34 - tipY) < fs * 0.42 + 36) {
+        yy = side.below ? y - 22 : (y >= tipY ? y + fs + 38 : y - 50)
+      }
+
+      let a
+      if (p.rank === 0) {
+        a = ease((Math.min(x - tw * 0.5, W - x - tw * 0.5) - 5) / 42) *
+            ease(Math.min(yy - (portrait ? 390 : 95), (portrait ? H - 425 : H - 190) - yy) / 40)
+      } else {
+        a = ease((Math.min(x - tw * 0.5, W - x - tw * 0.5) - 12) / 65) *
+            ease(Math.min(yy - (portrait ? 410 : 135), (portrait ? H - 475 : H - 246) - yy) / 62) *
+            ease((sc - scMin[p.rank]) / scDen[p.rank])
+      }
+      if (a < 0.02) continue
+
+      a *= ease((Math.max((Math.abs(x - tipX) - tw * 0.5) / 1.2, Math.abs(yy - fs * 0.34 - tipY) - fs * 0.42) - 12) / 24)
+      for (let u = 0; u < used.length; u++) {
+        const [ux, uy, uw, uh] = used[u]
+        a *= ease(Math.max(Math.abs(x - ux) - (tw + uw) * 0.5 - 7, Math.abs(yy - uy) - (fs + uh) * 0.5 - 6) / 20)
+      }
+      if (a < 0.02) continue
+      if (used.length >= 12) break
+      used.push([x, yy, tw, fs])
+      drawText(ctx, p.name, x, yy, fs, 0, a * (1 - p.rank * 0.068), 0.5, WHITE, 5)
+    }
+  }
+
+  function drawRose(ctx, x, y, r, col) {
+    ctx.strokeStyle = col
+    ctx.lineWidth = 3.3
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    for (let j = 0; j < 16; j++) {
+      const ang = (Math.PI * j) / 8
+      const cosa = Math.cos(ang), sina = Math.sin(ang)
+      const len = r * (j % 4 === 0 ? 1.05 : j % 2 === 0 ? 0.77 : 0.60)
+      ctx.moveTo(x + r * 0.24 * cosa, y + r * 0.24 * sina)
+      ctx.lineTo(x + len * cosa, y + len * sina)
+    }
+    ctx.stroke()
+  }
+
+  function drawRuler(ctx, i, y, marg) {
+    const m = frameMonths[i]
+    const d = dates[i]
+    const frac = (d.day - 1 + (d.hour + d.minute / 60) / 24) / daysInMonth(d.year, m)
+    const gap = 7
+    const dx = (W - 2 * marg + gap) / 12
+
+    for (let q = 0; q < 12; q++) {
+      const x = marg + q * dx
+      const w = dx - gap
+      const f = m > q ? 1 : m < q ? 0 : frac
+      ctx.fillStyle = hexRgba(WHITE, 0.23)
+      ctx.fillRect(x, y, w, 5)
+      if (f > 0) {
+        ctx.fillStyle = PAL[q]
+        ctx.fillRect(x, y, w * f, 5)
+      }
+      drawText(
+        ctx,
+        MONTHS[q],
+        x + w * 0.5,
+        y + (portrait ? 38 : 32),
+        portrait ? 22 : 18,
+        1,
+        q === m ? 1 : 0.66,
+        0.5,
+        q === m ? PAL[q] : WHITE
+      )
+    }
+    const pos = marg + dx * m + (dx - gap) * frac
+    ctx.strokeStyle = WHITE
+    ctx.lineWidth = 3
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(pos, y - 6)
+    ctx.lineTo(pos, y + 10)
+    ctx.stroke()
+  }
+
+  function drawHud(ctx, i, col) {
+    const zi = frames.z[i]
+    const a = 1 - ease((zi - 0.56) / 0.33)
+    if (portrait) {
+      drawGrad(ctx, 0, 660, [0.95, 0.78, 0.47, 0.17, 0])
+      drawGrad(ctx, H, H - 680, [0.98, 0.88, 0.62, 0.28, 0])
+    } else {
+      drawGrad(ctx, 0, 240, [0.84, 0.55, 0.2, 0])
+      drawGrad(ctx, H, H - 342, [0.97, 0.80, 0.45, 0.14, 0])
+    }
+
+    const margin = portrait ? 68 : 80
+    const top = portrait ? 200 : 92
+    drawRose(ctx, margin + 26, top - 12, 27, col)
+    const headSize = portrait ? 33 : 30
+    drawText(ctx, upperTitle, margin + 72, top, headSize, 2, 1, 0, WHITE, 0, 5)
+    const titleW = measureText(ctx, upperTitle, 2, headSize) + 5 * upperTitle.length
+    drawText(ctx, String(dates[i].year), margin + 94 + titleW, top, headSize, 2, 1, 0, col, 0, 3)
+
+    // North indicator
+    const xx = W - margin - 24
+    const ny = top - 10
+    drawText(ctx, 'N', xx, ny - 24, 19, 1, 0.93, 0.5)
+    ctx.fillStyle = hexRgba(WHITE, 0.94)
+    ctx.beginPath()
+    ctx.moveTo(xx, ny - 13)
+    ctx.lineTo(xx - 13, ny + 24)
+    ctx.lineTo(xx, ny + 16)
+    ctx.lineTo(xx + 13, ny + 24)
+    ctx.closePath()
+    ctx.fill()
+
+    // Chapter cross-fade
+    const j = Math.max(0, searchRight(chapterIdx, i) - 1)
+    const start = chapterIdx[j]
+    const dur = Math.max(1, Math.round(0.21 * fps))
+    const by = portrait ? 329 : H - 132
+    const transitions = j > 0 && i - start < dur
+      ? [
+          [j - 1, 1 - ease((i - start) / dur), -ease((i - start) / dur) * 19],
+          [j, ease((i - start) / dur), (1 - ease((i - start) / dur)) * 19]
+        ]
+      : [[j, 1, 0]]
+
+    for (const [cIdx, fade, shift] of transitions) {
+      const s = chap[cIdx][1]
+      const baseSz = portrait ? 89 : 77
+      const measured = Math.max(1, measureText(ctx, s, 0, baseSz))
+      const sz = Math.min(baseSz, Math.floor(((portrait ? 920 : 990) * baseSz) / measured))
+      drawText(ctx, s, margin - 2, by + shift, sz, 0, a * fade, 0, WHITE, 1.6)
+    }
+    drawText(ctx, 'My year in motion', margin - 2, by, portrait ? 87 : 74, 3, 1 - a)
+
+    const dy = portrait ? 396 : H - 222
+    drawText(ctx, dates[i].full, margin, dy, portrait ? 36 : 30, 1, a, 0, col, 0, 2)
+    drawText(ctx, period, margin, dy, portrait ? 34 : 29, 1, 1 - a, 0, col, 0, 2)
+
+    // Tabular odometer (fixed advance per character so numbers never shift horizontally)
+    const numStr = frames.k[i].toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    const odoSize = portrait ? 116 : 92
+    const cy = portrait ? H - 380 : H - 132
+    let numLen = 0
+    for (const ch of numStr) numLen += (ch >= '0' && ch <= '9' ? 0.628 : 0.268) * odoSize
+    let ox = portrait ? margin : W - margin - numLen - 90
+    for (const ch of numStr) {
+      const step = odoSize * (ch >= '0' && ch <= '9' ? 0.628 : 0.268)
+      drawText(ctx, ch, ox + step * 0.5, cy, odoSize, 2, 1, 0.5)
+      ox += step
+    }
+    drawText(ctx, 'km', ox + 13, cy, portrait ? 55 : 47, 2, 1, 0, col)
+
+    drawRuler(ctx, i, portrait ? H - 306 : H - 83, margin)
+
+    if (portrait) {
+      drawText(ctx, 'EOxCloudless   /   https://cloudless.eox.at by EOX IT Services GmbH', W * 0.5, H - 67, 18, 1, 0.8, 0.5)
+      drawText(ctx, 'Contains modified Copernicus Sentinel data 2025   /   CC BY-NC-SA 4.0', W * 0.5, H - 40, 18, 1, 0.8, 0.5)
+    } else {
+      drawText(
+        ctx,
+        'EOxCloudless   /   https://cloudless.eox.at by EOX IT Services GmbH   /   Contains modified Copernicus Sentinel data 2025   /   CC BY-NC-SA 4.0',
+        W * 0.5,
+        H - 13,
+        15,
+        1,
+        0.77,
+        0.5
+      )
+    }
+  }
+
+  function drawOrb(ctx, i, x, y, col) {
+    const r = portrait ? 16.5 : 13
+    const f = Math.sin((2 * Math.PI * frames.t[i]) / 1.38)
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r * 5)
+    rg.addColorStop(0, WHITE)
+    rg.addColorStop(0.15, hexRgba(col, 0.88))
+    rg.addColorStop(0.36, hexRgba(col, 0.31))
+    rg.addColorStop(0.66, hexRgba(col, 0.07))
+    rg.addColorStop(1.0, hexRgba(col, 0))
+    ctx.fillStyle = rg
+    ctx.beginPath()
+    ctx.arc(x, y, r * 5, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.strokeStyle = hexRgba(WHITE, 0.6 - 0.19 * f)
+    ctx.lineWidth = 1.8
+    ctx.beginPath()
+    ctx.arc(x, y, r * (1.83 + 0.2 * f), 0, Math.PI * 2)
+    ctx.stroke()
+
+    ctx.fillStyle = col
+    ctx.beginPath()
+    ctx.arc(x, y, r * 1.25, 0, Math.PI * 2)
+    ctx.fill()
+
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  function renderFrame(canvas, frameIndex, onAsyncTile) {
+    const i = Math.max(0, Math.min(totalFrames - 1, frameIndex))
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W
+      canvas.height = H
+    }
+    const ctx = canvas.getContext('2d', { alpha: false })
+    const sc = W / frames.width[i]
+    const col = PAL[frameMonths[i]]
+    const tipX = (frames.pathX[i] - frames.camX[i]) * sc + centerX
+    const tipY = (frames.pathY[i] - frames.camY[i]) * sc + centerY
+
+    atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
+    drawRoutes(ctx, i, sc, tipX, tipY, col)
+    drawLabels(ctx, i, sc, tipX, tipY)
+    drawHud(ctx, i, col)
+    drawOrb(ctx, i, tipX, tipY, col)
+  }
+
+  return { W, H, totalFrames, renderFrame }
+}

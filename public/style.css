@@ -250,6 +250,7 @@ h1{font-size:49px}
 #resolution{font:12px var(--mono)}
 #clip{margin-left:auto;min-height:39px;padding:0 16px;font-size:14px}
 #clip svg{width:15px}
+.small{min-height:38px;padding:0 14px;font-size:13px;margin-top:6px}
 #spec{font:13px var(--mono);margin-bottom:18px;color:var(--accent)}
 @media(max-width:600px){
  #guide{padding:24px 18px}

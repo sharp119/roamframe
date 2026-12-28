@@ -13,7 +13,7 @@ const types = {
   '.webp': 'image/webp', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav',
-  '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm'
+  '.txt': 'text/plain; charset=utf-8', '.wasm': 'application/wasm', '.pack': 'application/octet-stream'
 }
 
 function asset(root, path) {
@@ -62,7 +62,7 @@ export function localServer({
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:")
+    res.setHeader('Content-Security-Policy', "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.maps.eox.at; connect-src 'self' https://tiles.maps.eox.at; media-src 'self' blob:; worker-src 'self' blob:")
     const { host, origin } = req.headers
     const port = ':' + req.socket.localPort
     if (!['localhost' + port, '127.0.0.1' + port].includes(host)) return reply(403, 'Use the local address.')

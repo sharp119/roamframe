@@ -1,6 +1,7 @@
 # Private location history, route exports and map caches. Only synthetic fixtures and public city lists belong in Git.
 *.[jJ][sS][oO][nN]
 !package.json
+!vercel.json
 !public/demo.json
 *.jsonl
 *.csv
@@ -38,6 +39,8 @@ private/
 *.zip
 *.tar*
 *.gz
+*.pack
+dist/
 Roamframe.html
 
 # Secrets, opt-in list, runtime storage and machine-specific files.

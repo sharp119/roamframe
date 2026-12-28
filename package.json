@@ -1,8 +1,13 @@
 {
-  "name":"roamframe",
-  "private":true,
-  "type":"module",
-  "engines":{"node":">=24.2"},
-  "scripts":{"start":"node server.js","test":"node --test"},
-  "license":"MIT"
+  "name": "roamframe",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.2" },
+  "scripts": {
+    "pack": "node scripts/pack-assets.js",
+    "build": "node scripts/build.js",
+    "start": "node scripts/pack-assets.js && node server.js",
+    "test": "node --test"
+  },
+  "license": "MIT"
 }

@@ -245,8 +245,17 @@ export function createTileAtlas({ demoTiles = null } = {}) {
     return out
   }
 
+  // Wider shots can cross the edge of the demo's detailed map. Use the
+  // bundled parent tile there, both while playing and while exporting.
+  function bundledZoom(z, x, y) {
+    let level = z
+    while (level > 0 && !demoTiles?.has(`${level}-${x >> (z - level)}-${y >> (z - level)}`)) level--
+    return level
+  }
+
   // Draw best available tile synchronously from LRU cache (recursing to parent quadrants while queueing exact tile)
   function drawTileOrParent(ctx, z, wx, y, dx, dy, dw, dh, mode) {
+    const target = mode === 'cached' ? bundledZoom(z, wx, y) : z
     let curZ = z, curX = wx, curY = y
     let scale = 1, subX = 0, subY = 0
     while (curZ >= 0) {
@@ -255,10 +264,9 @@ export function createTileAtlas({ demoTiles = null } = {}) {
       if (surf) {
         const sw = 256 / scale
         ctx.drawImage(surf, subX * 256, subY * 256, sw, sw, dx, dy, dw, dh)
-        if (curZ < z) queueBackgroundTile(z, wx, y, mode)
-        return curZ === z
+        return curZ === target
       }
-      if (curZ === z) queueBackgroundTile(z, wx, y, mode)
+      if (curZ === target) queueBackgroundTile(curZ, curX, curY, mode)
       else if (mode === 'satellite' && curZ === z - 1 && curZ >= 4) queueBackgroundTile(curZ, curX, curY, mode)
       subX = (curX & 1) * 0.5 + subX * 0.5
       subY = (curY & 1) * 0.5 + subY * 0.5
@@ -318,8 +326,10 @@ export function createTileAtlas({ demoTiles = null } = {}) {
         for (const [, x, y] of tilesInView(cx, cy, width, aspect, z)) {
           let wx = x % n
           if (wx < 0) wx += n
-          const k = `${z}-${wx}-${y}`
-          if (!keys.has(k)) keys.set(k, [z, wx, y])
+          const level = mode === 'cached' ? bundledZoom(z, wx, y) : z
+          const tx = wx >> (z - level), ty = y >> (z - level)
+          const k = `${level}-${tx}-${ty}`
+          if (!keys.has(k)) keys.set(k, [level, tx, ty])
         }
       }
     }

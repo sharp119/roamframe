@@ -1,7 +1,7 @@
-// Exact browser replica of TimelineFilm/route.py:
+// Browser film planner based on TimelineFilm/route.py:
 // Web Mercator projection, GPS bounce-spike cleaning, flight arc interpolation,
 // Gaussian & monotonic-deque maximum camera filters, 65k-city regional gazetteer,
-// Ramer-Douglas-Peucker multi-scale trail simplification, and chapter sequencing.
+// stable local framing and chapter sequencing.
 
 export const R = 6378.137
 export const WORLD = 2 * Math.PI * R
@@ -380,7 +380,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
   }
 }
 
-// Exact replica of plan(route, portrait, duration, fps) in TimelineFilm/route.py
+// Plan the entire film once so playback, seeking and export use the same camera.
 export function planFrames(route, portrait, duration, fps) {
   const { ptx, pty, tn, km, weights } = route
   const nSeg = tn.length - 1
@@ -418,97 +418,133 @@ export function planFrames(route, portrait, duration, fps) {
   const tx = interpLinear(t, fulltick, tn)
   const k = interpLinear(t, fulltick, km)
 
-  const hLen = (totalFrames - 1) * 6 + 1
-  const ht = new Float64Array(hLen)
-  const tMax = t[totalFrames - 1]
-  for (let i = 0; i < hLen; i++) ht[i] = (tMax * i) / Math.max(1, hLen - 1)
-
-  const trackX = interpLinear(ht, fulltick, ptx)
-  const trackY = interpLinear(ht, fulltick, pty)
-  const pathSigma = 6 * fps * (portrait ? 0.02 : 0.031)
-  const smoothTrackX = gauss1d(trackX, pathSigma)
-  const smoothTrackY = gauss1d(trackY, pathSigma)
-
-  const pathX = new Float64Array(totalFrames)
-  const pathY = new Float64Array(totalFrames)
-  for (let i = 0; i < totalFrames; i++) {
-    pathX[i] = smoothTrackX[i * 6]
-    pathY[i] = smoothTrackY[i * 6]
-  }
-
-  const sig = fps * (portrait ? 0.48 : 0.70)
-  const camX = gauss1d(pathX, sig)
-  const camY = gauss1d(pathY, sig)
-
-  const guard = new Float64Array(totalFrames)
-  const vel = new Float64Array(totalFrames)
-  const cv = new Float64Array(totalFrames)
-  const gyDiv = portrait ? 0.43 : 0.22
-  for (let i = 0; i < totalFrames; i++) {
-    guard[i] = Math.max(Math.abs(pathX[i] - camX[i]) / 0.31, Math.abs(pathY[i] - camY[i]) / gyDiv)
-    if (i > 0) {
-      vel[i] = Math.hypot(pathX[i] - pathX[i - 1], pathY[i] - pathY[i - 1]) * fps
-      cv[i] = Math.hypot(camX[i] - camX[i - 1], camY[i] - camY[i - 1]) * fps
+  // Smooth position in film time. Use the same points for the marker, wake and
+  // permanent trail. The odometer and date clock above still use the original trip.
+  const turnSigma = fps * Math.min(0.085, duration / 240)
+  const pathX = gauss1d(interpLinear(t, fulltick, ptx), turnSigma)
+  const pathY = gauss1d(interpLinear(t, fulltick, pty), turnSigma)
+  const endIdx = Math.min(totalFrames - 1, searchSorted(t, end, false))
+  for (const [path, raw] of [[pathX, ptx], [pathY, pty]]) {
+    // Ease into the exact endpoints without a last-frame snap.
+    const ramp = 2.4 * turnSigma
+    for (let i = 0; i < ramp; i++) {
+      path[i] = raw[0] + (path[i] - raw[0]) * ease(i / ramp)
+      path[endIdx - i] = raw.at(-1) + (path[endIdx - i] - raw.at(-1)) * ease(i / ramp)
     }
+    path.fill(raw.at(-1), endIdx)
   }
 
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
   for (let i = 0; i < ptx.length; i++) {
-    if (ptx[i] < minX) minX = ptx[i]
-    if (ptx[i] > maxX) maxX = ptx[i]
-    if (pty[i] < minY) minY = pty[i]
-    if (pty[i] > maxY) maxY = pty[i]
+    minX = Math.min(minX, ptx[i])
+    maxX = Math.max(maxX, ptx[i])
+    minY = Math.min(minY, pty[i])
+    maxY = Math.max(maxY, pty[i])
   }
-  const spanX = maxX - minX, spanY = maxY - minY
-  const whole = Math.max(spanX / 0.78, spanY / (portrait ? 0.82 : 0.345), 14.0)
-  const lo = Math.min(portrait ? 35 : 49, whole * 0.6)
+  const whole = Math.max((maxX - minX) / 0.78, (maxY - minY) / (portrait ? 0.82 : 0.345), 14)
+  const centerX = (maxX + minX) / 2
+  const centerY = (maxY + minY) / 2
 
-  const smoothVel = gauss1d(vel, sig * 0.45)
-  const vMul = portrait ? 0.85 : 1.64
-  const cMul = portrait ? 1.25 : 2.05
-  const aim = new Float64Array(totalFrames)
+  // A full journey compressed into a few seconds leaves too little time
+  // for a pan and a return to overview. Hold the whole route in view.
+  const z = t.map(time => ease((time - end) / (tail * 0.82)))
+  if (duration <= 8) {
+    const camX = new Float64Array(totalFrames).fill(centerX)
+    const camY = new Float64Array(totalFrames).fill(centerY)
+    const width = new Float64Array(totalFrames).fill(whole)
+    return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick }
+  }
+
+  // Frame a local run once. A box that fits the route, including its turns,
+  // is a much steadier target than the current GPS position.
+  const focusX = pathX.slice(), focusY = pathY.slice()
+  const localWidth = Math.min(whole * 1.26, portrait ? 70 : 112)
+  const desired = new Float64Array(totalFrames).fill(localWidth)
+  const minStay = Math.round(fps * 1.8)
+  const height = portrait ? 0.86 : 0.34
+  for (let start = 0; start < endIdx;) {
+    let left = pathX[start], right = left, top = pathY[start], bottom = top
+    let stop = start + 1
+    for (; stop < endIdx; stop++) {
+      const x = pathX[stop], y = pathY[stop]
+      if (Math.max(right, x) - Math.min(left, x) > localWidth * 0.71 ||
+          Math.max(bottom, y) - Math.min(top, y) > localWidth * height) break
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+    }
+    const fullTrip = start === 0 && stop === endIdx
+    if (fullTrip || stop - start >= minStay) {
+      // Exclude the highway at either end when deciding whether this is a
+      // stay. Otherwise a long departure can hide a small neighborhood loop.
+      const margin = Math.min(Math.round(fps * 0.85), Math.floor((stop - start) / 5))
+      const first = start === 0 ? start : start + margin
+      const last = stop === endIdx ? stop : stop - margin
+      const xs = pathX.subarray(first, last), ys = pathY.subarray(first, last)
+      let distance = 0
+      for (let j = 1; j < xs.length; j++) {
+        distance += Math.hypot(xs[j] - xs[j - 1], ys[j] - ys[j - 1])
+      }
+      const displacement = Math.hypot(xs.at(-1) - xs[0], ys.at(-1) - ys[0])
+      // Keep following sustained travel instead of stopping along a straight road.
+      if (!fullTrip && displacement > 0.2 * localWidth && displacement > 0.75 * distance) {
+        start = stop
+        continue
+      }
+      left = Math.min(...xs)
+      right = Math.max(...xs)
+      top = Math.min(...ys)
+      bottom = Math.max(...ys)
+      const until = stop === endIdx ? totalFrames : stop
+      focusX.fill((left + right) / 2, start, until)
+      focusY.fill((top + bottom) / 2, start, until)
+      const fit = Math.max((right - left) / 0.71, (bottom - top) / height, localWidth * 0.62)
+      for (let i = start; i < until; i++) {
+        // Only tighten the shot after the traveller has settled in.
+        const settle = ease(((i - start) / fps - 0.9) / 2.2)
+        desired[i] = localWidth + (fit - localWidth) * settle
+      }
+    }
+    start = stop
+  }
+
+  // Ease between held areas. Frame transit from the camera's motion, so a
+  // sharp turn or a burst of GPS samples cannot by itself drive the zoom.
+  const compressed = ease((50 - duration) / 35)
+  const sigma = fps * (0.9 + compressed * 0.5)
+  const camX = gauss1d(focusX, sigma)
+  const camY = gauss1d(focusY, sigma)
+  const guard = new Float64Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) {
-    aim[i] = Math.max(guard[i], smoothVel[i] * vMul, cv[i] * cMul, lo)
+    guard[i] = Math.max(Math.abs(pathX[i] - camX[i]) / 0.37,
+      Math.abs(pathY[i] - camY[i]) / (portrait ? 0.47 : 0.184))
+    const speed = i ? fps * Math.hypot(camX[i] - camX[i - 1], camY[i] - camY[i - 1]) : 0
+    desired[i] = Math.max(guard[i], desired[i], Math.min(whole, speed * (portrait ? 1.65 : 2.35)))
   }
 
-  const maxAim = maxFilter1d(aim, Math.max(1, Math.round(2.5 * sig)))
-  const logAim = new Float64Array(totalFrames)
-  for (let i = 0; i < totalFrames; i++) logAim[i] = Math.log(Math.max(1e-9, maxAim[i]))
-  const smoothLog = gauss1d(logAim, sig)
-
-  const width = new Float64Array(totalFrames)
-  const maxWhole = whole * 1.25
+  // Anticipate a distant move and delay the return to close-up. Limit the
+  // rate in log space so the same move feels alike at city and country scales.
+  const zoom = maxFilter1d(desired, Math.round((1.55 + 2 * compressed) * fps)).map(Math.log)
+  const rate = 0.55 / fps
+  for (let i = 1; i < totalFrames; i++) zoom[i] = Math.max(zoom[i], zoom[i - 1] - rate)
+  for (let i = totalFrames - 2; i >= 0; i--) zoom[i] = Math.max(zoom[i], zoom[i + 1] - rate)
+  const width = gauss1d(zoom, 0.56 * fps).map(Math.exp)
+  const finalWidth = Math.max(whole, width[endIdx])
   for (let i = 0; i < totalFrames; i++) {
-    let w = Math.exp(smoothLog[i])
-    w = Math.max(w, guard[i] * 1.04)
-    w = Math.min(w, maxWhole)
-    w = Math.max(w, guard[i])
-    width[i] = w
+    width[i] = Math.max(width[i], guard[i])
+    if (i < endIdx) continue
+    const blend = z[i]
+    // Blend with the moving camera so there's no hard stop on arrival.
+    // Use the same fraction of the width change for panning to keep the
+    // marker inside the view throughout the final pullback.
+    const base = width[i]
+    width[i] = base * Math.pow(finalWidth / base, blend)
+    const pan = Math.abs(finalWidth - base) < 1e-6 ? blend : (width[i] - base) / (finalWidth - base)
+    camX[i] += (centerX - camX[i]) * pan
+    camY[i] += (centerY - camY[i]) * pan
   }
-
-  const z = new Float64Array(totalFrames)
-  const zDen = Math.max(1e-6, tail * 0.68)
-  for (let i = 0; i < totalFrames; i++) z[i] = ease((t[i] - end) / zDen)
-
-  const centerX = (maxX + minX) * 0.5
-  const centerY = (maxY + minY) * 0.5
-  const endIdx = Math.min(totalFrames - 1, searchSorted(t, end, false))
-  const finalWidth = Math.max(whole, width[endIdx] * 1.1)
-
-  const target = new Float64Array(totalFrames)
-  const offYDiv = portrait ? 0.53 : 0.224
-  for (let i = 0; i < totalFrames; i++) {
-    const zi = z[i]
-    let tw = width[i] * Math.pow(finalWidth / width[i], zi)
-    const blend = (zi * tw) / finalWidth
-    camX[i] = camX[i] + (centerX - camX[i]) * blend
-    camY[i] = camY[i] + (centerY - camY[i]) * blend
-    const ox = Math.abs(pathX[i] - camX[i]) / 0.425
-    const oy = Math.abs(pathY[i] - camY[i]) / offYDiv
-    target[i] = Math.max(tw, ox, oy)
-  }
-
-  return { t, tx, k, pathX, pathY, camX, camY, width: target, z, fulltick }
+  return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick }
 }
 
 // Unpack binary Structure-of-Arrays gazetteer (places.pack) and build a 40 km Web Mercator spatial hash index.
@@ -786,64 +822,6 @@ export function buildChapters(frames, places, fps) {
     const [frame, name] = out[j]
     const a = out[j - 1][1], b = out[j + 1][1]
     if (name === 'On the move' && a !== b) out[j] = [frame, `${a} to ${b}`]
-  }
-  return out
-}
-
-// Iterative Ramer-Douglas-Peucker polyline simplification matching cv2.approxPolyDP(s, eps, False)
-export function simplifyPolyline(ptx, pty, start, stop, eps) {
-  const count = stop - start + 1
-  if (count <= 2) {
-    const out = new Float64Array(count * 2)
-    for (let i = 0; i < count; i++) {
-      out[i * 2] = ptx[start + i]
-      out[i * 2 + 1] = pty[start + i]
-    }
-    return out
-  }
-  const keep = new Uint8Array(count)
-  keep[0] = 1
-  keep[count - 1] = 1
-  const eps2 = eps * eps
-  const stack = [[0, count - 1]]
-
-  while (stack.length) {
-    const [a, b] = stack.pop()
-    if (b <= a + 1) continue
-    const ax = ptx[start + a], ay = pty[start + a]
-    const bx = ptx[start + b], by = pty[start + b]
-    const vx = bx - ax, vy = by - ay
-    const len2 = vx * vx + vy * vy
-    let maxD2 = -1, best = -1
-    for (let i = a + 1; i < b; i++) {
-      const px = ptx[start + i] - ax, py = pty[start + i] - ay
-      let d2
-      if (len2 > 1e-12) {
-        let t = (px * vx + py * vy) / len2
-        if (t < 0) t = 0
-        else if (t > 1) t = 1
-        const dx = px - t * vx, dy = py - t * vy
-        d2 = dx * dx + dy * dy
-      } else {
-        d2 = px * px + py * py
-      }
-      if (d2 > maxD2) { maxD2 = d2; best = i }
-    }
-    if (maxD2 > eps2 && best !== -1) {
-      keep[best] = 1
-      stack.push([a, best], [best, b])
-    }
-  }
-
-  let m = 0
-  for (let i = 0; i < count; i++) if (keep[i]) m++
-  const out = new Float64Array(m * 2)
-  let pos = 0
-  for (let i = 0; i < count; i++) {
-    if (keep[i]) {
-      out[pos++] = ptx[start + i]
-      out[pos++] = pty[start + i]
-    }
   }
   return out
 }

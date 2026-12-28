@@ -40,7 +40,7 @@ import { buildStaticSite } from '../scripts/build.js'
 
 const ROOT = join(import.meta.dirname, '..')
 
-test('browser TimelineFilm planner matches Python route, frame clock, camera bounds and regional cities', () => {
+test('browser planner keeps the demo route, frame clock and camera bounds', () => {
   const demoRaw = JSON.parse(readFileSync(join(ROOT, 'public', 'demo.json'), 'utf8'))
   const parsed = parseTimeline(demoRaw)
   const route = prepareRoute(parsed.points, parsed.activities, '2026')

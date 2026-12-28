@@ -1,9 +1,9 @@
-// Exact browser Canvas 2D replica of TimelineFilm/draw.py (Skia compositor):
-// 12-month trail palette, multi-LOD simplified history, 4-stage glowing wake + white filament,
-// pulsing radial orb, neighbor-aware & marker-dodging city labels, vignette gradients,
+// Browser Canvas 2D compositor based on TimelineFilm/draw.py (Skia compositor):
+// 12-month trail palette, continuous route history, 4-stage glowing wake + white filament,
+// pulsing radial orb, anchored city labels, vignette gradients,
 // 16-ray compass rose, north wedge, sliding chapter transitions, tabular odometer, and 12-month ruler.
 
-import { ease, buildChapters, simplifyPolyline } from './engine-plan.js'
+import { ease, buildChapters } from './engine-plan.js'
 
 const WHITE = '#fffef6'
 const INK = '#02101a'
@@ -102,39 +102,16 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
   const firstD = dates[0], lastD = dates[totalFrames - 1]
   const period = `${firstD.year !== lastD.year ? firstD.full : firstD.short}  –  ${lastD.full}`
 
-  // Precompute multi-scale Ramer-Douglas-Peucker history chunks by month and 0.8s intervals
+  // The trail is exactly the path the marker traced, even when scrubbing or
+  // zooming. Split for colour and fading only, never swap geometry mid-shot.
   const history = []
-  const tn = route.tn
-  const tnMonths = new Uint8Array(tn.length)
-  for (let i = 0; i < tn.length; i++) {
-    tnMonths[i] = formatOffsetDate(route.baseMs, route.offset, tn[i]).month
-  }
-  const splits = [0]
-  for (let i = 1; i < tn.length; i++) {
-    if (tnMonths[i] !== tnMonths[i - 1]) splits.push(i)
-  }
-  if (splits[splits.length - 1] !== tn.length - 1) splits.push(tn.length - 1)
-
-  for (let s = 0; s < splits.length - 1; s++) {
-    let first = splits[s]
-    const stop = splits[s + 1]
-    const month = tnMonths[first]
-    while (first < stop) {
-      let last = searchRight(frames.fulltick, frames.fulltick[first] + 0.8) - 1
-      if (last <= first) last = first + 1
-      if (last > stop) last = stop
-      history.push({
-        first,
-        last,
-        month,
-        lods: [
-          simplifyPolyline(route.ptx, route.pty, first, last, 0.055),
-          simplifyPolyline(route.ptx, route.pty, first, last, 0.58),
-          simplifyPolyline(route.ptx, route.pty, first, last, 2.2)
-        ]
-      })
-      first = last
-    }
+  const chunk = Math.round(fps * 0.8)
+  for (let first = 0; first < totalFrames - 1;) {
+    const month = frameMonths[first]
+    let last = first + 1
+    while (last < totalFrames - 1 && last - first < chunk && frameMonths[last] === month) last++
+    history.push({ first, last, month })
+    first = last
   }
 
   function measureText(ctx, str, face, size) {
@@ -178,11 +155,9 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
     ctx.fillRect(0, Math.min(y1, y2), W, Math.abs(y2 - y1))
   }
 
-  function drawRoutes(ctx, i, sc, tipX, tipY, col) {
+  function drawRoutes(ctx, i, sc, col) {
     const current = frames.t[i]
-    const endpt = searchRight(frames.fulltick, current)
     const sw = (portrait ? 4.1 : 3.1) + frames.z[i] * 1.75
-    const lodIdx = sc > 4 ? 0 : sc > 1.4 ? 1 : 2
     const cx = frames.camX[i], cy = frames.camY[i]
 
     ctx.lineCap = 'round'
@@ -191,28 +166,18 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
 
     for (let h = 0; h < history.length; h++) {
       const seg = history[h]
-      if (seg.first >= endpt) break
-      const age = Math.max(0, current - frames.fulltick[seg.last])
+      if (seg.first >= i) break
+      const age = Math.max(0, current - frames.t[seg.last])
       let strength = 0.48 + 0.38 * frames.z[i] + (0.47 - 0.38 * frames.z[i]) * Math.exp(-age / 3.3)
       if (seg.month === frameMonths[i]) strength += 0.13 * (1 - frames.z[i])
       ctx.strokeStyle = hexRgba(PAL[seg.month], Math.min(1, strength))
       ctx.beginPath()
-      if (seg.last < endpt) {
-        const pts = seg.lods[lodIdx]
-        for (let k = 0; k < pts.length; k += 2) {
-          const sx = (pts[k] - cx) * sc + centerX
-          const sy = (pts[k + 1] - cy) * sc + centerY
-          if (k === 0) ctx.moveTo(sx, sy)
-          else ctx.lineTo(sx, sy)
-        }
-      } else {
-        for (let k = seg.first; k < endpt; k++) {
-          const sx = (route.ptx[k] - cx) * sc + centerX
-          const sy = (route.pty[k] - cy) * sc + centerY
-          if (k === seg.first) ctx.moveTo(sx, sy)
-          else ctx.lineTo(sx, sy)
-        }
-        ctx.lineTo(tipX, tipY)
+      const last = Math.min(i, seg.last)
+      for (let k = seg.first; k <= last; k++) {
+        const sx = (frames.pathX[k] - cx) * sc + centerX
+        const sy = (frames.pathY[k] - cy) * sc + centerY
+        if (k === seg.first) ctx.moveTo(sx, sy)
+        else ctx.lineTo(sx, sy)
       }
       ctx.stroke()
     }
@@ -264,11 +229,7 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
       const tw = measureText(ctx, p.name, 0, fs)
       const side = locSides[idx]
       x += side.shiftX * tw
-      let yy = side.below ? y + fs + 16 : y - 19
-
-      if (Math.abs(x - tipX) < tw * 0.5 + 34 && Math.abs(yy - fs * 0.34 - tipY) < fs * 0.42 + 36) {
-        yy = side.below ? y - 22 : (y >= tipY ? y + fs + 38 : y - 50)
-      }
+      const yy = side.below ? y + fs + 16 : y - 19
 
       let a
       if (p.rank === 0) {
@@ -481,7 +442,7 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
     const tipY = (frames.pathY[i] - frames.camY[i]) * sc + centerY
 
     const sharp = atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
-    drawRoutes(ctx, i, sc, tipX, tipY, col)
+    drawRoutes(ctx, i, sc, col)
     drawLabels(ctx, i, sc, tipX, tipY)
     drawHud(ctx, i, col)
     drawOrb(ctx, i, tipX, tipY, col)

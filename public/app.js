@@ -18,6 +18,7 @@ const $ = id => document.getElementById(id)
 const all = selector => document.querySelectorAll(selector)
 const show = id => { document.querySelector('dialog[open]')?.close(); $(id).showModal() }
 const offline = location.protocol === 'file:'
+const REPO_URL = 'https://github.com/sharp119/roamframe'
 const alps = new Image()
 alps.src = 'assets/alps.jpg'
 const demoData = fetch('demo.json').then(r => r.json())
@@ -26,7 +27,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 let hero, flightActive = !reduceMotion, travel = 0.64
 let isDemo = false
-let data, playing = false, position = 0, lastFrame, playStart, source, worker, aborter, downloadURL
+let data, playing = false, position = 0, lastFrame, playStart, source, worker, aborter, downloadURL, posterURL
 let audioContext, audioBuffer, tracks = [], decoding = 0
 let gazetteerPromise, demoTilesPromise, atlas, renderer, engineRoute, engineFrames
 let frameCount = 0, fps = 30, previewReady = false, titleTimer, redrawQueued = false
@@ -36,6 +37,13 @@ let shelfUrls = []
 const setIcon = (id, active, name) => {
   $(id).querySelector('use').setAttribute('href', active ? '#pause' : '#play')
   $(id).setAttribute('aria-label', (active ? 'Pause ' : 'Play ') + name)
+}
+
+function publicShareUrl() {
+  if (location.protocol === 'https:' && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+    return location.origin + location.pathname
+  }
+  return REPO_URL
 }
 
 async function loadGazetteer() {
@@ -77,19 +85,106 @@ function revokeShelfUrls() {
   shelfUrls = []
 }
 
-function openMovieDialog(blob, name, heading, subtitle) {
-  status(heading, subtitle)
+function updateSocialLinks() {
+  const text = $('shareText').value.trim()
+  const url = publicShareUrl()
+  const encText = encodeURIComponent(text)
+  const encUrl = encodeURIComponent(url)
+  const fullMsg = encodeURIComponent(text.includes(url) ? text : `${text}\n${url}`)
+  $('shareX').href = `https://x.com/intent/tweet?text=${encText}&url=${encUrl}`
+  $('shareWa').href = `https://wa.me/?text=${fullMsg}`
+  $('shareLi').href = `https://www.linkedin.com/sharing/share-offsite/?url=${encUrl}`
+  $('shareRd').href = `https://www.reddit.com/submit?url=${encUrl}&title=${encText}`
+  $('shareTg').href = `https://t.me/share/url?url=${encUrl}&text=${encText}`
+}
+
+$('shareText').oninput = updateSocialLinks
+$('shareLi').onclick = () => { navigator.clipboard?.writeText($('shareText').value).catch(() => {}) }
+
+$('copyCaption').onclick = async () => {
+  const label = $('copyCaption').querySelector('span')
+  const url = publicShareUrl()
+  const raw = $('shareText').value.trim()
+  const payload = raw.includes(url) ? raw : `${raw}\n${url}`
+  try {
+    await navigator.clipboard.writeText(payload)
+    label.textContent = 'Copied ✓'
+  } catch {
+    $('shareText').select()
+    label.textContent = 'Selected'
+  }
+  setTimeout(() => { label.textContent = 'Copy caption' }, 1800)
+}
+
+function openShareCardDialog({
+  videoBlob,
+  posterBlob = null,
+  filename,
+  title,
+  year = '',
+  kmText = '',
+  daysText = '',
+  spec = '',
+  kind = 'Full film',
+  subtitle = ''
+}) {
+  $('busyBox').hidden = true
+  $('shareCard').hidden = false
+  $('closeModal').hidden = false
+
   if (downloadURL) URL.revokeObjectURL(downloadURL)
-  downloadURL = URL.createObjectURL(blob)
-  $('movie').src = downloadURL; $('movie').hidden = false
-  $('download').href = downloadURL; $('download').download = name; $('download').hidden = false
-  const files = [new File([blob], name, { type: blob.type })]
+  if (posterURL) { URL.revokeObjectURL(posterURL); posterURL = null }
+  downloadURL = URL.createObjectURL(videoBlob)
+
+  $('cardTitle').textContent = `${(title || 'Travels').toUpperCase()}${year ? ' · ' + year : ''}`
+  $('cardSpec').textContent = `${spec} · 1080p`
+  $('cardMetrics').textContent = [kmText, daysText, formatBytes(videoBlob.size)].filter(Boolean).join('  ·  ')
+  $('cardBadge').textContent = kind === '5s HD preview' ? '5-Second HD Clip Ready' : '1080p Film Ready'
+  $('shareHeading').textContent = `${title || 'Your'} travel film`
+  $('shareSub').textContent = subtitle || 'Saved privately in Recent renders (24h). Download your MP4 or share across platforms.'
+
+  $('movie').src = downloadURL
+  $('movie').play().catch(() => {})
+
+  const dl = $('download')
+  dl.href = downloadURL
+  dl.download = filename
+  dl.querySelector('span').textContent = `Download MP4 (${formatBytes(videoBlob.size)})`
+
+  const posterBtn = $('posterBtn')
+  if (posterBlob) {
+    posterURL = URL.createObjectURL(posterBlob)
+    posterBtn.hidden = false
+    posterBtn.onclick = () => {
+      const a = document.createElement('a')
+      a.href = posterURL
+      a.download = filename.replace(/\.(mp4|webm)$/i, '_Poster.png')
+      a.click()
+    }
+  } else {
+    posterBtn.hidden = true
+    posterBtn.onclick = null
+  }
+
+  const tripStats = kmText && daysText ? ` — ${kmText} across ${daysText} in motion` : ''
+  const yearLabel = year ? `${year} ` : ''
+  $('shareText').value = `My ${yearLabel}travel film${tripStats} 🧭✨ Rendered 100% privately in-browser with #Roamframe #YearInMotion`
+  updateSocialLinks()
+
+  const files = [new File([videoBlob], filename, { type: videoBlob.type })]
   if (navigator.canShare?.({ files })) {
     $('share').hidden = false
-    $('share').onclick = () => navigator.share({ files }).catch(error => {
-      if (error.name !== 'AbortError') $('message').textContent = 'Sharing failed. Download the film and share it from your device.'
-    })
+    $('share').onclick = () => navigator.share({
+      files,
+      title: `${title || 'My'} travel film`,
+      text: $('shareText').value
+    }).catch(() => {})
+  } else {
+    $('share').hidden = true
+    $('share').onclick = null
   }
+
+  if (!$('status').open) show('status')
 }
 
 async function renderSavedShelf() {
@@ -108,7 +203,7 @@ async function renderSavedShelf() {
     const thumbBtn = document.createElement('button')
     thumbBtn.type = 'button'
     thumbBtn.className = 'renderThumb'
-    thumbBtn.setAttribute('aria-label', `Watch ${item.title} (${item.kind})`)
+    thumbBtn.setAttribute('aria-label', `Open Share Card for ${item.title} (${item.kind})`)
     if (item.thumbBlob) {
       const tUrl = URL.createObjectURL(item.thumbBlob)
       shelfUrls.push(tUrl)
@@ -125,12 +220,18 @@ async function renderSavedShelf() {
     playBadge.innerHTML = '<svg viewBox="0 0 24 24"><use href="#play"/></svg>'
     thumbBtn.append(badge, playBadge)
 
-    const openSaved = () => openMovieDialog(
-      item.videoBlob,
-      item.filename,
-      `${item.title} · ${item.kind}`,
-      `${item.spec} · ${formatBytes(item.sizeBytes)} · Saved locally (${formatRemainingTtl(item.expiresAt)})`
-    )
+    const openSaved = () => openShareCardDialog({
+      videoBlob: item.videoBlob,
+      posterBlob: item.posterBlob,
+      filename: item.filename,
+      title: item.title,
+      year: item.year,
+      kmText: item.kmText,
+      daysText: item.daysText,
+      spec: item.spec,
+      kind: item.kind,
+      subtitle: `Saved locally (${formatRemainingTtl(item.expiresAt)}) · Download or share anytime.`
+    })
     thumbBtn.onclick = openSaved
 
     const body = document.createElement('div')
@@ -147,16 +248,16 @@ async function renderSavedShelf() {
 
     const meta = document.createElement('div')
     meta.className = 'renderMeta'
-    meta.textContent = `${item.spec}  ·  ${formatBytes(item.sizeBytes)}`
+    meta.textContent = [item.spec, item.kmText, formatBytes(item.sizeBytes)].filter(Boolean).join('  ·  ')
 
     const actions = document.createElement('div')
     actions.className = 'renderActions'
 
-    const watchBtn = document.createElement('button')
-    watchBtn.type = 'button'
-    watchBtn.className = 'outline'
-    watchBtn.textContent = 'Watch'
-    watchBtn.onclick = openSaved
+    const shareCardBtn = document.createElement('button')
+    shareCardBtn.type = 'button'
+    shareCardBtn.className = 'outline'
+    shareCardBtn.innerHTML = '<svg viewBox="0 0 24 24"><use href="#shareIcon"/></svg><span>Share Card</span>'
+    shareCardBtn.onclick = openSaved
 
     const vUrl = URL.createObjectURL(item.videoBlob)
     shelfUrls.push(vUrl)
@@ -164,7 +265,7 @@ async function renderSavedShelf() {
     saveLink.className = 'primary'
     saveLink.href = vUrl
     saveLink.download = item.filename
-    saveLink.textContent = 'Save MP4'
+    saveLink.innerHTML = '<svg viewBox="0 0 24 24"><use href="#downloadIcon"/></svg><span>Save MP4</span>'
 
     const delBtn = document.createElement('button')
     delBtn.type = 'button'
@@ -176,7 +277,7 @@ async function renderSavedShelf() {
       await renderSavedShelf()
     }
 
-    actions.append(watchBtn, saveLink, delBtn)
+    actions.append(shareCardBtn, saveLink, delBtn)
     body.append(titleRow, meta, actions)
     card.append(thumbBtn, body)
     list.append(card)
@@ -190,10 +291,11 @@ $('clearRenders').onclick = async () => {
 renderSavedShelf()
 setInterval(renderSavedShelf, 5 * 60 * 1000)
 
-async function captureThumbBlob(filmRenderer, frameIdx) {
+async function captureRenderAssets(filmRenderer, thumbFrameIdx) {
+  let thumbBlob = null, posterBlob = null
   try {
     const full = document.createElement('canvas')
-    filmRenderer.renderFrame(full, frameIdx)
+    filmRenderer.renderFrame(full, thumbFrameIdx)
     const thumb = document.createElement('canvas')
     thumb.width = 480
     thumb.height = 270
@@ -203,10 +305,15 @@ async function captureThumbBlob(filmRenderer, frameIdx) {
     const scale = Math.max(480 / full.width, 270 / full.height)
     const dw = full.width * scale, dh = full.height * scale
     tctx.drawImage(full, (480 - dw) * 0.5, (270 - dh) * 0.5, dw, dh)
-    return await new Promise(resolve => thumb.toBlob(resolve, 'image/jpeg', 0.84))
+    thumbBlob = await new Promise(resolve => thumb.toBlob(resolve, 'image/jpeg', 0.85))
+
+    // Render final full-route pullback frame as a crisp 1080p PNG Share Poster
+    filmRenderer.renderFrame(full, filmRenderer.totalFrames - 1)
+    posterBlob = await new Promise(resolve => full.toBlob(resolve, 'image/png'))
   } catch {
-    return null
+    // Non-fatal if canvas export restricted
   }
+  return { thumbBlob, posterBlob }
 }
 
 function flight(active) {
@@ -234,15 +341,17 @@ device(/Android/i.test(navigator.userAgent) ? 'android' : /iPhone|iPad/.test(nav
 for (const b of all('#devices button')) b.onclick = () => device(b.value)
 
 function status(title, message, busy = false) {
+  $('shareCard').hidden = true
+  $('busyBox').hidden = false
+  $('closeModal').hidden = busy
   $('heading').textContent = title
   $('message').textContent = message
   $('cancel').textContent = busy ? 'Cancel' : 'Close'
   $('progress').hidden = !busy
   $('progress').removeAttribute('value')
-  $('share').hidden = $('download').hidden = true
   if (!$('status').open) show('status')
 }
-function errorBox(message) { status('Something went wrong', message) }
+function errorBox(message) { status('Something went wrong', message, false) }
 
 function cancel() {
   worker?.terminate(); worker = null
@@ -250,11 +359,16 @@ function cancel() {
   $('status').close()
 }
 $('cancel').onclick = cancel
-$('status').oncancel = cancel
+$('closeModal').onclick = () => $('status').close()
+$('status').oncancel = e => {
+  if (aborter) cancel()
+  else { e.preventDefault(); $('status').close() }
+}
 $('status').onclose = () => {
-  $('movie').pause(); $('movie').hidden = true; $('movie').removeAttribute('src'); $('movie').load()
+  $('movie').pause(); $('movie').removeAttribute('src'); $('movie').load()
   if (downloadURL) { URL.revokeObjectURL(downloadURL); downloadURL = null }
-  $('share').onclick = null; $('download').removeAttribute('href')
+  if (posterURL) { URL.revokeObjectURL(posterURL); posterURL = null }
+  $('share').onclick = null; $('posterBtn').onclick = null; $('download').removeAttribute('href')
 }
 
 function resetAudio() {
@@ -308,7 +422,6 @@ $('resume').onclick = async () => {
   await loadProject(savedSession.data, savedSession.isDemo, savedSession)
 }
 
-// Intercept browser Back gesture so an open video modal or editor returns smoothly without losing work
 window.addEventListener('popstate', () => {
   const openDialog = document.querySelector('dialog[open]')
   if (openDialog && !aborter) {
@@ -339,6 +452,7 @@ $('file').onchange = () => {
   if (file) openFile(file)
 }
 for (const b of all('.demo')) b.onclick = async () => {
+  b.closest('dialog')?.close()
   try {
     status('Opening demo trip', 'Loading offline Alps satellite mosaic and city index…', true)
     const [demo, demoTiles] = await Promise.all([demoData, loadDemoTiles(), loadGazetteer()])
@@ -408,7 +522,7 @@ async function loadProject(input, demo, restore = null) {
   $('month').replaceChildren(...months.map(m => new Option(m, m)))
   $('period').replaceChildren(...years.map(y => new Option(y, y)), new Option('Specific month', 'month'), new Option('Custom dates', 'custom'), new Option('All history', 'all'))
   const days = data.points.reduce(([a, b], p) => [p.day < a ? p.day : a, p.day > b ? p.day : b], ['9999-12-31', ''])
-  $('rangeHint').textContent = days.join('  –  ')
+  $('rangeHint').textContent = days.join(' – ')
 
   if (restore) {
     $('period').value = restore.period
@@ -443,6 +557,26 @@ function scheduleRedraw() {
   })
 }
 
+function renderStatsBento(kmVal, estimated, daysCount, pointsCount) {
+  const box = $('stats')
+  box.replaceChildren()
+  const items = [
+    ['Distance', (estimated ? '≈ ' : '') + kmVal.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km'],
+    ['Recorded days', daysCount.toLocaleString() + (daysCount === 1 ? ' day' : ' days')],
+    ['GPS points', pointsCount.toLocaleString()]
+  ]
+  for (const [label, val] of items) {
+    const tile = document.createElement('div')
+    tile.className = 'statTile'
+    const s = document.createElement('span')
+    s.textContent = label
+    const b = document.createElement('strong')
+    b.textContent = val
+    tile.append(s, b)
+    box.append(tile)
+  }
+}
+
 async function refreshRoute(initialFrame = null) {
   pause(false); previewReady = false
   clearTimeout(titleTimer)
@@ -451,7 +585,8 @@ async function refreshRoute(initialFrame = null) {
   renderer = engineRoute = engineFrames = null
   $('preview').hidden = true
   $('loading').hidden = false; $('retry').hidden = true
-  $('stats').textContent = $('detail').textContent = $('resolution').textContent = ''
+  $('stats').replaceChildren()
+  $('detail').textContent = $('resolution').textContent = ''
   try {
     const from = $('from').value, to = $('to').value
     if (period === 'custom' && (!from || !to || from > to)) throw new Error('Choose a valid start and end date.')
@@ -489,9 +624,9 @@ async function refreshRoute(initialFrame = null) {
     $('seek').max = frameCount - 1
     position = initialFrame !== null ? Math.min(frameCount - 1, Math.max(0, initialFrame)) : Math.round((frameCount - 1) * 0.36)
     $('preview').className = opt.format
-    $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + ' · ' + fps + ' fps · MP4'
-    $('stats').textContent = (engineRoute.estimated ? '≈ ' : '') + engineRoute.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km  ·  ' + engineRoute.days + ' recorded day' + (engineRoute.days === 1 ? '' : 's') + '  ·  ' + samples.length.toLocaleString() + ' points'
-    $('detail').textContent = 'Opening on a highlight. Scrub or press play in instant Full HD.'
+    $('spec').textContent = (portrait ? '1080 × 1920' : '1920 × 1080') + '  ·  ' + fps + ' fps  ·  H.264 MP4'
+    renderStatsBento(engineRoute.totalKm, engineRoute.estimated, engineRoute.days, samples.length)
+    $('detail').textContent = 'Opening on a highlight. Drag the timeline or press play in instant Full HD.'
     sync()
 
     renderer.renderFrame($('preview'), position, scheduleRedraw)
@@ -521,7 +656,10 @@ function settings() {
 }
 
 function sync() {
-  $('seek').value = position
+  const seek = $('seek')
+  seek.value = position
+  const pct = frameCount > 1 ? (position / (frameCount - 1)) * 100 : 0
+  seek.style.setProperty('--played', pct.toFixed(2) + '%')
   $('elapsed').textContent = (position / fps).toFixed(1) + ' / ' + frameCount / fps + ' s'
 }
 
@@ -538,7 +676,7 @@ function play() {
     audioContext.resume()
     source = soundtrack(audioContext, audioBuffer, settings(), position / fps, audioContext.destination)
   }
-  $('detail').textContent = 'Live 1080p preview on this device.'
+  $('detail').textContent = 'Playing live 1080p preview on this device.'
   playing = true
   lastFrame = performance.now()
   playStart = lastFrame - (position * 1000) / fps
@@ -592,7 +730,7 @@ function checkCodec() {
   $('playback').disabled = $('restart').disabled = $('seek').disabled = !previewReady
   $('export').disabled = $('clip').disabled = !renderer || !previewReady || !hasCodec || (!!$('track').value && !audioBuffer)
   $('codec').textContent = typeof VideoEncoder !== 'undefined'
-    ? 'Rendered privately in your browser via WebCodecs H.264'
+    ? 'Hardware WebCodecs H.264 · 100% on-device'
     : hasCodec
       ? 'Rendered privately in your browser'
       : 'Use Chrome, Safari, Edge or Firefox to export MP4'
@@ -662,9 +800,10 @@ async function exportFilm(clip) {
   const opt = settings()
   const portrait = opt.format === 'tall'
   const activeRenderer = renderer
+  const activeRoute = engineRoute
   const clipPos = position
   try {
-    status(clip ? 'Preparing your five-second preview' : 'Rendering your film', 'Preparing satellite maps…', true)
+    status(clip ? 'Rendering 5-second HD clip' : 'Rendering your 1080p film', 'Preparing satellite maps…', true)
     const blob = await exportClientMovie({
       renderer: activeRenderer,
       atlas,
@@ -688,27 +827,39 @@ async function exportFilm(clip) {
     const formatTag = portrait ? 'Vertical' : 'Wide'
     const name = clip ? `${safeTitle}_${formatTag}_5s.${ext}` : `${safeTitle}_${formatTag}.${ext}`
     const thumbFrame = clip ? Math.min(activeRenderer.totalFrames - 1, clipPos + Math.round(fps * 2.5)) : Math.round((activeRenderer.totalFrames - 1) * 0.65)
-    const thumbBlob = await captureThumbBlob(activeRenderer, thumbFrame)
+    const { thumbBlob, posterBlob } = await captureRenderAssets(activeRenderer, thumbFrame)
     const durationLabel = clip ? '5s' : (opt.duration >= 60 && opt.duration % 60 === 0 ? `${opt.duration / 60}m` : `${opt.duration}s`)
+    const specText = `${portrait ? '9:16' : '16:9'} · ${durationLabel}`
+    const kmText = activeRoute ? `${activeRoute.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km` : ''
+    const daysText = activeRoute ? `${activeRoute.days} ${activeRoute.days === 1 ? 'day' : 'days'}` : ''
+    const yearText = activeRoute ? (activeRoute.year !== activeRoute.lastYear ? `${activeRoute.year}–${activeRoute.lastYear}` : String(activeRoute.year)) : ''
 
     await saveRenderedFilm({
       title: opt.title,
+      year: yearText,
+      kmText,
+      daysText,
       filename: name,
       kind: clip ? '5s HD preview' : 'Full film',
-      spec: `${portrait ? '9:16' : '16:9'} · ${durationLabel}`,
+      spec: specText,
       thumbBlob,
+      posterBlob,
       videoBlob: blob
     })
     await renderSavedShelf()
 
-    openMovieDialog(
-      blob,
-      name,
-      clip ? 'Full HD preview' : 'Your film is ready',
-      clip
-        ? 'Saved to Recent renders below (auto-clears in 24h).'
-        : 'Saved to Recent renders below so pressing back never loses it. Review before sharing.'
-    )
+    openShareCardDialog({
+      videoBlob: blob,
+      posterBlob,
+      filename: name,
+      title: opt.title,
+      year: yearText,
+      kmText,
+      daysText,
+      spec: specText,
+      kind: clip ? '5s HD preview' : 'Full film',
+      subtitle: 'Saved locally in Recent renders (24h). Download your MP4 or share across platforms.'
+    })
   } catch (error) {
     if (error.name !== 'AbortError') errorBox(error.message || 'Rendering failed. Try a shorter date range.')
   } finally {

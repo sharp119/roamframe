@@ -14,23 +14,37 @@
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-<symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
-<symbol id="play" viewBox="0 0 24 24"><path d="M6 4.5Q6 3 7.5 4L20 11q1.5 1 0 2L7.5 20Q6 21 6 19.5Z" fill="currentColor" stroke="none"/></symbol>
-<symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor" stroke="none"/></symbol>
-<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
-<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
-<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4.5Q6 3 7.5 4L20 11q1.5 1 0 2L7.5 20Q6 21 6 19.5Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="downloadIcon" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="shareIcon" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4m0-11-6.8 4"/></symbol>
+  <symbol id="copyIcon" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="imageIcon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.04 1.53 1.04.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.58 9.58 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></symbol>
+  <symbol id="xLogo" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23 5.45-6.23Zm-1.16 17.52h1.83L7.08 4.13H5.12l11.96 15.64Z"/></symbol>
+  <symbol id="whatsapp" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12.04 2a9.9 9.9 0 0 0-8.54 14.91L2.2 22l5.23-1.37A9.9 9.9 0 1 0 12.04 2Zm5.78 13.97c-.24.68-1.4 1.3-1.95 1.39-.51.08-1.16.11-1.88-.12-.44-.14-1-.33-1.71-.64-3.01-1.3-4.97-4.33-5.12-4.53-.15-.2-1.22-1.63-1.22-3.1s.77-2.2 1.05-2.5c.27-.3.6-.37.8-.37h.58c.19 0 .44-.07.68.52.25.6.84 2.06.92 2.21.07.15.12.33.02.53-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.6.17.3.77 1.27 1.66 2.06 1.14 1.01 2.1 1.33 2.4 1.48.3.15.47.12.64-.07.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.73.82 2.03.97.3.15.5.22.57.35.07.12.07.71-.17 1.39Z"/></symbol>
+  <symbol id="linkedin" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 0 0 1.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 0 0-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77Z"/></symbol>
+  <symbol id="reddit" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Zm5.67-11.33a1.46 1.46 0 0 0-2.47-1.05 7.18 7.18 0 0 0-3.92-1.24l.67-3.13 2.17.46a1.04 1.04 0 1 0 .2-.95l-2.42-.51a.46.46 0 0 0-.54.35l-.75 3.53a7.21 7.21 0 0 0-4 1.24 1.46 1.46 0 1 0-1.61 2.41c-.03.21-.05.43-.05.65 0 2.24 2.61 4.06 5.83 4.06s5.83-1.82 5.83-4.06c0-.22-.02-.44-.05-.65a1.46 1.46 0 0 0 1.11-1.11ZM9.3 12.2a1.04 1.04 0 1 1 0 2.08 1.04 1.04 0 0 1 0-2.08Zm5.4 0a1.04 1.04 0 1 1 0 2.08 1.04 1.04 0 0 1 0-2.08Zm-4.96 3.58a.4.4 0 0 1 .56 0c.52.52 1.25.7 1.7.7s1.18-.18 1.7-.7a.4.4 0 0 1 .56.56c-.71.71-1.66.94-2.26.94s-1.55-.23-2.26-.94a.4.4 0 0 1 0-.56Z"/></symbol>
+  <symbol id="telegram" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M20.66 4.44a1.15 1.15 0 0 0-1.18-.18L3.4 11.2a.92.92 0 0 0 .06 1.71l4.1 1.28 1.59 4.95a.84.84 0 0 0 1.45.28l2.24-2.32 4.37 3.22a1.03 1.03 0 0 0 1.62-.62l2.52-14.12a1.15 1.15 0 0 0-.69-1.14Zm-3.17 3.2-7.61 6.82-.29 3.1-1.14-3.57 9.04-6.35Z"/></symbol>
 </svg>
+
 <header class="wrap">
   <button id="home" aria-label="Roamframe home"><img src="icon.svg" width="36" height="36" alt="">Roamframe</button>
   <nav>
     <button data-open="instructions">How it works</button>
     <button data-open="privacy">Privacy</button>
-    <span id="visits" hidden title="Visits on this server"><svg><use href="#eye"/></svg><span></span></span>
+    <a class="navGithub" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer" aria-label="Roamframe on GitHub"><svg><use href="#github"/></svg><span>GitHub</span></a>
+    <span id="visits" hidden title="Visits on this local server"><svg><use href="#eye"/></svg><span></span></span>
   </nav>
 </header>
+
 <main>
 <input type="file" id="file" accept=".json,.zip,application/json,application/zip" hidden>
+
 <section id="landing">
   <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
   <div class="wrap intro">
@@ -39,7 +53,7 @@
     <div class="actions">
       <button class="primary import"><svg><use href="#upload"/></svg>Import Timeline</button>
       <button class="outline demo"><svg><use href="#play"/></svg>Try demo</button>
-      <button class="outline" id="resume" hidden></button>
+      <button class="outline resumeBtn" id="resume" hidden></button>
     </div>
     <button class="link" data-open="guide">How do I get my Timeline? <span>↗</span></button>
   </div>
@@ -56,24 +70,41 @@
     <div class="credit">EOxCloudless · cloudless.eox.at by EOX IT Services GmbH · Modified Copernicus Sentinel data 2025 · CC BY-NC-SA 4.0</div>
   </div>
 </section>
+
 <section id="strip" class="wrap">
   <span><svg><use href="#lock"/></svg> 100% in-browser rendering · Zero server uploads.</span>
-  <span>Free to use <b>·</b> No account needed</span>
+  <span>65,000+ offline cities <b>·</b> 1080p H.264 MP4 <b>·</b> No account needed</span>
 </section>
+
 <section id="editor" class="wrap" hidden>
-  <div class="editorHead"><button id="back">← Start over</button><span class="eyebrow" id="source"></span><button class="import">Change file</button></div>
+  <div class="editorHead">
+    <button id="back">← Start over</button>
+    <span class="eyebrow" id="source"></span>
+    <button class="import">Change file</button>
+  </div>
   <div class="workspace">
     <div class="monitor">
-      <div id="screen"><canvas id="preview" hidden aria-label="Current frame of your travel film"></canvas><div id="loading" role="status"><p id="empty"></p><button id="retry" class="outline" hidden>Refresh preview</button></div></div>
+      <div id="screen">
+        <canvas id="preview" hidden aria-label="Current frame of your travel film"></canvas>
+        <div id="loading" role="status">
+          <p id="empty"></p>
+          <button id="retry" class="outline" hidden>Refresh preview</button>
+        </div>
+      </div>
       <div class="timeline">
         <button id="playback" aria-label="Play preview"><svg><use href="#play"/></svg></button>
         <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="Seek through film">
         <output id="elapsed"></output>
       </div>
-      <div class="tools"><button id="restart">↤ From start</button><span id="resolution"></span><button id="clip" class="outline"><svg><use href="#play"/></svg>Preview 5s in HD</button></div>
-      <div id="stats"></div>
+      <div class="tools">
+        <button id="restart">↤ From start</button>
+        <span id="resolution"></span>
+        <button id="clip" class="outline"><svg><use href="#play"/></svg>Preview 5s in HD</button>
+      </div>
+      <div id="stats" class="statsBento"></div>
       <p class="note" id="detail"></p>
     </div>
+
     <div class="controls">
       <h2>Your film</h2>
       <p id="rangeHint" class="note"></p>
@@ -89,6 +120,7 @@
       </div>
       <label>Film title<input type="text" id="title" value="Travels" maxlength="12"></label>
       <p id="spec" class="note"></p>
+
       <details><summary>Music <small id="sound">Off</small></summary>
         <p class="note">Add songs you have permission to use. Music stays in your browser. Short tracks loop.</p>
         <input type="file" multiple id="audioFiles" accept="audio/*" aria-label="Add local music">
@@ -98,23 +130,26 @@
           <div id="mix" hidden>
             <label>Start at (seconds)<input id="offset" type="number" value="0" min="0" step=".1"></label>
             <label>Volume<input id="volume" type="range" min="0" max="100" value="65"></label>
-            <label><input type="checkbox" id="fade" checked>Fade in and out</label>
-            <button id="remove">Remove track</button>
+            <label class="checkRow"><input type="checkbox" id="fade" checked>Fade in and out</label>
+            <button id="remove" type="button" class="textDanger">Remove track</button>
           </div>
         </div>
         <p id="audioStatus" class="note" role="status"></p>
       </details>
+
       <details id="privacyPanel"><summary>Privacy</summary>
-        <label><input id="trim" type="checkbox">Hide points within 1 km of both ends</label>
+        <label class="checkRow"><input id="trim" type="checkbox">Hide points within 1 km of both ends</label>
         <p class="note">This also removes return visits near those points. Connecting lines may still cross these areas. Review the whole film before sharing.</p>
         <button type="button" id="clearCache" class="outline small">Clear cached map tiles</button>
         <p id="cacheStatus" class="note" role="status"></p>
       </details>
+
       <button class="primary" id="export">Export film <svg><use href="#arrow"/></svg></button>
       <p class="note" id="codec"></p>
     </div>
   </div>
 </section>
+
 <section id="renders" class="wrap" hidden aria-label="Recent rendered films">
   <div class="rendersHead">
     <div>
@@ -126,6 +161,7 @@
   <div id="renderList" class="renderGrid"></div>
 </section>
 </main>
+
 <footer class="wrap">
   <div id="signup" hidden>
     <div><h2>Stay in the loop</h2><p>Occasional updates on new tools and features.</p></div>
@@ -137,9 +173,30 @@
       <a id="unsub" hidden>Save this link to unsubscribe</a>
     </form>
   </div>
-  <div class="fineprint"><span>Roamframe · Private in-browser film maker</span><button data-open="terms">Terms &amp; credits</button><button data-open="privacy">Privacy &amp; cookies</button></div>
+
+  <div class="footerAboutRow">
+    <div class="footerBio">
+      <span class="footerTitle"><img src="icon.svg" width="22" height="22" alt=""><strong>Roamframe</strong></span>
+      <p>Open-source, privacy-first travel film studio. Turn your Google Maps Timeline into an animated 1080p film directly on your device — no account, no cloud upload.</p>
+    </div>
+    <div class="footerLinks">
+      <button data-open="instructions">How it works</button>
+      <button data-open="guide">Get your Timeline</button>
+      <button data-open="terms">Terms &amp; credits</button>
+      <button data-open="privacy">Privacy</button>
+      <a href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub ↗</a>
+    </div>
+  </div>
+
+  <div class="fineprint">
+    <span class="madeWith">Made with <b class="heart" aria-label="love">♥</b> by <a href="https://github.com/sharp119" target="_blank" rel="noopener noreferrer">Aditya Paswan (@sharp119)</a></span>
+    <a class="footerLink" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>Star on GitHub</a>
+    <a class="footerLink" href="https://sharpinspace.me/" target="_blank" rel="noopener noreferrer">sharpinspace.me ↗</a>
+  </div>
 </footer>
+
 <div id="drop" hidden>Drop your Timeline JSON or ZIP here</div>
+
 <dialog id="instructions">
   <button class="close" aria-label="Close">×</button>
   <h2>How it works</h2>
@@ -150,6 +207,7 @@
   </ol>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
+
 <dialog id="guide">
   <button class="close" aria-label="Close">×</button>
   <h2>Get your Timeline</h2>
@@ -176,27 +234,89 @@
   <details><summary>Missing the export or some trips?</summary><p>Update Google Maps and check Your Timeline on the original phone and account. Menu names vary by version. If Timeline was off, or visits were deleted, past trips may be unavailable. You can still try the demo.</p></details>
   <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
 </dialog>
+
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
   <p>Your Timeline JSON/ZIP, audio tracks, route planning and MP4 encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
   <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
-  <p>Start over or close this tab to release the in-memory project. Exported videos can still reveal sensitive places even with endpoint trimming enabled — review the preview before sharing.</p>
+  <p>Recent renders stay locally in your browser's IndexedDB and auto-clear after 24 hours (or anytime via “Clear all”). Exported videos can still reveal sensitive places even with endpoint trimming enabled — review the preview before sharing.</p>
 </dialog>
+
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
   <p>Use only files you have permission to process and share. Make sure any soundtrack is cleared for your use. This tool is provided as is. Distances, inferred paths and nearby place names are approximate. Never use it for navigation.</p>
   <p>Alps mosaic and satellite films use EOxCloudless by EOX IT Services GmbH with modified Copernicus Sentinel data 2025 under CC BY-NC-SA 4.0. Personal, noncommercial use only. See maps.eox.at and cloudless.eox.at. Place names from GeoNames, CC BY 4.0, geonames.org. Names and coordinates were selected and ranked locally. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
   <p>Roamframe is independent and is not affiliated with Google. The demonstration trip is fictional.</p>
 </dialog>
+
 <dialog id="permission">
-<h2>Load satellite map tiles?</h2>
-<p>Your Timeline file stays inside your browser — nothing is uploaded to Roamframe servers.</p>
-<p id="tilesNotice">Rendering satellite maps requests imagery directly from EOX (tiles.maps.eox.at), which reveals your IP address and approximate travel areas to EOX. Tiles are cached locally in your browser. Personal, non-commercial use only under CC BY-NC-SA 4.0.</p>
-<div class="actions"><button class="primary" id="proceed">Load map</button><button class="outline close">Cancel</button></div>
+  <h2>Load satellite map tiles?</h2>
+  <p>Your Timeline file stays inside your browser — nothing is uploaded to Roamframe servers.</p>
+  <p id="tilesNotice">Rendering satellite maps requests imagery directly from EOX (tiles.maps.eox.at), which reveals your IP address and approximate travel areas to EOX. Tiles are cached locally in your browser. Personal, non-commercial use only under CC BY-NC-SA 4.0.</p>
+  <div class="actions"><button class="primary" id="proceed">Load map</button><button class="outline close">Cancel</button></div>
 </dialog>
-<dialog id="status"><h2 id="heading"></h2><p id="message" role="status"></p>
-  <video hidden playsinline controls id="movie"></video><progress id="progress" max="1"></progress>
-  <div class="actions"><a class="primary" id="download" hidden>Download</a><button class="outline" id="share" hidden>Share</button><button id="cancel">Cancel</button></div>
+
+<dialog id="status">
+  <button class="close" id="closeModal" aria-label="Close" hidden>×</button>
+
+  <div id="busyBox">
+    <h2 id="heading"></h2>
+    <p id="message" role="status"></p>
+    <progress id="progress" max="1"></progress>
+    <div class="actions"><button id="cancel" class="outline">Cancel</button></div>
+  </div>
+
+  <div id="shareCard" hidden>
+    <div class="shareLayout">
+      <div class="cinemaFrame">
+        <div class="cinemaTop">
+          <span class="cinemaBrand"><img src="icon.svg" width="17" height="17" alt=""><strong id="cardTitle">ALPS</strong></span>
+          <span class="cinemaSpec" id="cardSpec">16:9 · 1080p</span>
+        </div>
+        <video playsinline controls loop id="movie"></video>
+        <div class="cinemaBottom">
+          <span class="cinemaMetrics" id="cardMetrics"></span>
+          <span class="cinemaTags">#Roamframe · #YearInMotion</span>
+        </div>
+      </div>
+
+      <div class="shareSidebar">
+        <div>
+          <span class="shareEyebrow" id="cardBadge">Ready to share</span>
+          <h2 id="shareHeading">Your travel film</h2>
+          <p class="note" id="shareSub">Saved locally in Recent renders (24h). Download your MP4 or share across platforms.</p>
+        </div>
+
+        <div class="sharePrimaryActions">
+          <a class="primary" id="download"><svg><use href="#downloadIcon"/></svg><span>Download MP4</span></a>
+          <div class="shareSecondaryRow">
+            <button type="button" class="outline" id="posterBtn" hidden><svg><use href="#imageIcon"/></svg><span>Save Poster PNG</span></button>
+            <button type="button" class="outline" id="share" hidden><svg><use href="#shareIcon"/></svg><span>Share File…</span></button>
+          </div>
+        </div>
+
+        <div class="captionBox">
+          <div class="captionHead">
+            <span>Caption &amp; tags</span>
+            <button type="button" id="copyCaption" class="copyBtn"><svg><use href="#copyIcon"/></svg><span>Copy caption</span></button>
+          </div>
+          <textarea id="shareText" rows="3" aria-label="Share caption with hashtags"></textarea>
+        </div>
+
+        <div class="socialBlock">
+          <span class="socialLabel">Share on platforms <small>(attach your downloaded MP4)</small></span>
+          <div class="socialGrid">
+            <a id="shareX" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on X"><svg><use href="#xLogo"/></svg><span>X / Post</span></a>
+            <a id="shareWa" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on WhatsApp"><svg><use href="#whatsapp"/></svg><span>WhatsApp</span></a>
+            <a id="shareLi" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on LinkedIn"><svg><use href="#linkedin"/></svg><span>LinkedIn</span></a>
+            <a id="shareRd" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on Reddit"><svg><use href="#reddit"/></svg><span>Reddit</span></a>
+            <a id="shareTg" class="socialBtn" target="_blank" rel="noopener noreferrer" aria-label="Share on Telegram"><svg><use href="#telegram"/></svg><span>Telegram</span></a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 </dialog>
+
 <dialog id="removal"><h2>Leave the mailing list?</h2><p id="removalStatus">Remove this address from the local list.</p><div class="actions"><button class="primary" id="confirm">Unsubscribe</button><button class="close">Close</button></div></dialog>
 <script type="module" src="app.js"></script>
 </body></html>

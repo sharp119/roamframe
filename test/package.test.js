@@ -5,16 +5,25 @@ import { Script } from 'node:vm'
 
 const read = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8')
 
-test('all UI references resolve and no unexpected third-party scripts are used', () => {
+const ALLOWED_URLS = /^https?:\/\/(www\.w3\.org\/2000\/svg|github\.com\/sharp119|sharpinspace\.me|x\.com\/intent\/tweet|wa\.me\/|www\.linkedin\.com\/sharing|www\.reddit\.com\/submit|t\.me\/share)/
+
+test('all UI references resolve and no unexpected third-party scripts or trackers are used', () => {
   const html = read('index.html')
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
   assert.equal(new Set(ids).size, ids.length)
   for (const [, id] of read('app.js').matchAll(/\$\('([^']+)'\)/g)) {
-    assert.ok(ids.includes(id), id)
+    assert.ok(ids.includes(id), `Missing DOM id: ${id}`)
   }
-  for (const [, target] of html.matchAll(/data-open="(.*?)"/g)) assert.ok(ids.includes(target))
+  for (const [, target] of html.matchAll(/data-open="(.*?)"/g)) {
+    assert.ok(ids.includes(target), `Missing dialog target: ${target}`)
+  }
+  // Forbid external <script src="http..."> or <link href="http...">
+  assert.doesNotMatch(html, /<(?:script|link)\b[^>]*https?:\/\//i)
+
   for (const file of ['index.html', 'style.css', 'app.js', 'record.js', 'renders.js', 'worker.js', 'zip.js', 'engine-plan.js', 'engine-mp4.js']) {
-    assert.doesNotMatch(read(file), /https?:\/\/(?!www.w3.org\/2000\/svg)/)
+    for (const [url] of read(file).matchAll(/https?:\/\/[^\s"'`)<]+/g)) {
+      assert.match(url, ALLOWED_URLS, `Unexpected external URL in ${file}: ${url}`)
+    }
   }
 })
 

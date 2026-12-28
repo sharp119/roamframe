@@ -76,6 +76,9 @@ export async function saveRenderedFilm(entry, now = Date.now()) {
   const record = {
     id: entry.id || `${now}-${Math.random().toString(36).slice(2, 8)}`,
     title: entry.title,
+    year: entry.year || '',
+    kmText: entry.kmText || '',
+    daysText: entry.daysText || '',
     filename: entry.filename,
     kind: entry.kind,
     spec: entry.spec,
@@ -83,6 +86,7 @@ export async function saveRenderedFilm(entry, now = Date.now()) {
     createdAt: now,
     expiresAt: now + RENDER_TTL_MS,
     thumbBlob: entry.thumbBlob || null,
+    posterBlob: entry.posterBlob || null,
     videoBlob: entry.videoBlob
   }
   const db = await openDb()

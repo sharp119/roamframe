@@ -33,9 +33,10 @@ Everything runs **client-side inside your browser tab**. Your location history, 
 ## Highlights
 
 - **Zero-upload privacy**: Parses `.json` and `.zip` exports locally inside a dedicated Web Worker — no account, no cloud upload and no external geocoding requests.
+- **Hierarchical Journey Timeline & place curation**: Groups trips offline into **Month → City/Region → Sub-places & Dates** (or **City → Sub-places → Dates**) with multi-level checkboxes so you can untick any city, neighborhood or specific date before rendering.
+- **Travel Analytics Dashboard (`PDF` & `PNG` exports)**: Interactive 2D route footprint map, monthly distance chart, 365-day movement heatmap, transport mode split and 24-hour rhythm — downloadable as a multi-page A4 `PDF` report or high-resolution `PNG` infographic.
 - **65,000+ offline city & town labels**: Matches routes locally against a compressed GeoNames gazetteer using regional spatial bucketing so brief trips to distant towns always receive labels while automatically dodging neighboring names and the moving marker.
-- **Instant 1080p live preview**: Scrub and play any frame at native Full HD (`1920 × 1080` or `1080 × 1920`) with cinema-graded Sentinel-2 satellite tiles cached in your browser.
-- **5-second HD test clips & full exports**: Hardware-accelerated WebCodecs H.264 + 48 kHz stereo AAC encoding outputs fast-start `.mp4` files ready for desktop players, Reels, Shorts and messaging apps.
+- **Instant 1080p live preview & Share Card Studio**: Scrub and play any frame at native Full HD (`1920 × 1080` or `1080 × 1920`), render 5-second HD clips or full H.264 + AAC `.mp4` films via WebCodecs, export a 1080p Share Poster PNG and share across platforms.
 - **Persistent Recent Renders shelf**: Finished clips and films stay saved locally at the bottom of the page (auto-clearing after 24 hours) so pressing Back, switching formats or closing the player never loses a completed render.
 - **Local soundtrack mixer & endpoint privacy trim**: Mix your own MP3/WAV/M4A tracks with offset, looping, volume and fade envelopes, and optionally hide points within 1 km of trip endpoints.
 

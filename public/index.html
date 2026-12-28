@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#050e12">
+<title>Roamframe — Make a travel film from Google Maps Timeline</title>
+<meta name="description" content="Turn your Google Maps Timeline into an animated travel film. Preview, add music and export on your device, with no account.">
+<meta property="og:title" content="Roamframe · Your year, in motion">
+<meta property="og:description" content="Make a travel film from your Google Maps Timeline, right on your device.">
+<meta property="og:type" content="website">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<symbol id="upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 4.5Q6 3 7.5 4L20 11q1.5 1 0 2L7.5 20Q6 21 6 19.5Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zm8 0h4v16h-4z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-4 22 12 12 28 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+</svg>
+<header class="wrap">
+  <button id="home" aria-label="Roamframe home"><img src="icon.svg" width="36" height="36" alt="">Roamframe</button>
+  <nav>
+    <button data-open="instructions">How it works</button>
+    <button data-open="privacy">Privacy</button>
+    <span id="visits" hidden title="Visits on this local server"><svg><use href="#eye"/></svg><span></span></span>
+  </nav>
+</header>
+<main>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<section id="landing">
+  <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
+  <div class="wrap intro">
+    <h1>Your year,<br><em>in motion<span>.</span></em></h1>
+    <p>Turn your Google Maps Timeline into a cinematic travel film.</p>
+    <div class="actions">
+      <button class="primary import"><svg><use href="#upload"/></svg>Import Timeline</button>
+      <button class="outline demo"><svg><use href="#play"/></svg>Try demo</button>
+    </div>
+    <button class="link" data-open="guide">How do I get my Timeline? <span>↗</span></button>
+  </div>
+  <div class="wrap transport">
+    <div class="readout"><span id="heroDate"></span><strong id="mileage"></strong></div>
+    <div class="player">
+      <button id="flight" aria-label="Pause journey"><svg><use href="#pause"/></svg></button>
+      <span class="caption">The Alps <small>Demo trip</small></span>
+      <div class="rail"><input type="range" id="scrub" min="0" max="1000" value="500" aria-label="Explore the year">
+        <div class="ticks"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+      </div>
+      <button class="expand demo" aria-label="Open demo in editor"><svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg></button>
+    </div>
+    <div class="credit">EOxCloudless · cloudless.eox.at by EOX IT Services GmbH · Modified Copernicus Sentinel data 2025 · CC BY-NC-SA 4.0</div>
+  </div>
+</section>
+<section id="strip" class="wrap">
+  <span><svg><use href="#lock"/></svg> Your Timeline file stays on this device.</span>
+  <span>Free to use <b>·</b> No account needed</span>
+</section>
+<section id="editor" class="wrap" hidden>
+  <div class="editorHead"><button id="back">← Start over</button><span class="eyebrow" id="source"></span><button class="import">Change file</button></div>
+  <div class="workspace">
+    <div class="monitor">
+      <div id="screen"><canvas id="preview" width="720" height="405" aria-label="Film preview"></canvas><p role="status" id="empty" hidden></p></div>
+      <div class="timeline">
+        <button id="playback" aria-label="Play preview"><svg><use href="#play"/></svg></button>
+        <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="Seek through film">
+        <output id="elapsed"></output>
+      </div>
+      <div id="stats"></div>
+      <p class="note" id="detail"></p>
+    </div>
+    <div class="controls">
+      <h2>Your film</h2>
+      <label id="engineBox" hidden>Renderer<select id="engine"><option value="original">Original · TimelineFilm</option><option value="browser">Browser · Custom edit</option></select></label>
+      <p id="rangeHint" class="note"></p>
+      <label>When<select id="period"></select></label>
+      <div class="fields" id="custom" hidden>
+        <label>From<input id="from" type="date"></label>
+        <label>To<input id="to" type="date"></label>
+      </div>
+      <label id="monthBox" hidden>Month<select id="month"></select></label>
+      <div class="fields">
+        <label>Format<select id="format"><option value="wide">16:9 · Wide</option><option value="tall">9:16 · Vertical</option><option value="square">1:1 · Square</option></select></label>
+        <label>Length<select id="duration"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="90">90 seconds</option><option value="180" selected>3 minutes</option></select></label>
+      </div>
+      <label>Film title<input type="text" id="title" value="Travels" maxlength="48"></label>
+      <div id="originalPanel" hidden>
+        <label>Map<select id="maps"><option value="satellite">Satellite · EOX 2025</option><option value="cached">Cached satellite · Offline</option><option value="grid">Offline grid</option></select></label>
+        <details><summary>Map settings</summary>
+          <label>Place labels<select id="atlas"><option value="world">Worldwide</option><option value="india">India · Original set</option><option value="alps">Alps</option></select></label>
+          <label>UTC offset in minutes<input id="zone" type="number" step="1" min="-840" max="840"></label>
+        </details>
+        <p class="note" id="spec"></p>
+      </div>
+      <details id="stylePanel"><summary>Style &amp; display</summary>
+        <div class="fields">
+          <label>Map<select id="theme"><option value="atlas">Offline map</option><option value="night">Midnight</option><option value="grid">Grid</option></select></label>
+          <label>Trail<select id="color"><option value="months">By month</option><option value="#ff763d">Tangerine</option><option value="#76ffea">Mint</option><option value="#fffbe2">Ivory</option></select></label>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" id="labels" checked>City labels</label>
+          <label><input type="checkbox" id="glow" checked>Glow</label>
+          <label><input type="checkbox" id="date" checked>Date</label>
+          <label><input type="checkbox" id="distance" checked>Distance</label>
+        </div>
+        <label>Units<select id="unit"><option value="km">Kilometres</option><option value="mi">Miles</option></select></label>
+      </details>
+      <details><summary>Music <small id="sound">Off</small></summary>
+        <p class="note">Add songs you have permission to use. Music stays on this device. Short tracks loop.</p>
+        <input type="file" multiple id="audioFiles" accept="audio/*" aria-label="Add local music">
+        <div id="library" hidden>
+          <input id="search" type="search" placeholder="Search your tracks" aria-label="Search music">
+          <label>Soundtrack<select id="track"></select></label>
+          <div id="mix" hidden>
+            <label>Start at (seconds)<input id="offset" type="number" value="0" min="0" step=".1"></label>
+            <label>Volume<input id="volume" type="range" min="0" max="100" value="65"></label>
+            <label><input type="checkbox" id="fade" checked>Fade in and out</label>
+            <button id="remove">Remove track</button>
+          </div>
+        </div>
+        <p id="audioStatus" class="note" role="status"></p>
+      </details>
+      <details id="privacyPanel"><summary>Privacy &amp; export</summary>
+        <label><input id="trim" type="checkbox">Hide points within 1 km of both ends</label>
+        <p class="note">This also removes return visits near those points. Connecting lines may still cross these areas. Review the whole film before sharing.</p>
+        <label>Resolution<select id="quality"><option value="720">720p · HD</option><option value="1080" selected>1080p · Full HD</option></select></label>
+      </details>
+      <button class="primary" id="export">Export film <svg><use href="#arrow"/></svg></button>
+      <p class="note" id="codec"></p>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="wrap">
+  <div id="signup" hidden>
+    <div><h2>Stay in the loop</h2><p>Occasional updates on new tools and features.</p></div>
+    <form id="subscribe">
+      <div class="inline"><input id="email" type="email" required placeholder="Your email address" aria-label="Email address" maxlength="254"><button class="outline">Sign up</button></div>
+      <input type="text" hidden id="website" tabindex="-1" autocomplete="off">
+      <label><input type="checkbox" id="consent" required>I agree to receive updates. Local list only, no mail sent.</label>
+      <p class="note" role="status" id="subStatus"></p>
+      <a id="unsub" hidden>Save this link to unsubscribe</a>
+    </form>
+  </div>
+  <div class="fineprint"><span>Roamframe · Open source</span><button data-open="terms">Terms &amp; credits</button><button data-open="privacy">Privacy &amp; cookies</button></div>
+</footer>
+<div id="drop" hidden>Drop your Timeline JSON here</div>
+<dialog id="instructions">
+  <button class="close" aria-label="Close">×</button>
+  <h2>How it works</h2>
+  <ol>
+    <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
+    <li><strong>Import the JSON.</strong> Choose it here or drop it on this page. Your browser reads it locally.</li>
+    <li><strong>Make it yours.</strong> Pick dates, a format and a soundtrack. Preview the route, check for private stops and export your film.</li>
+  </ol>
+  <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
+</dialog>
+<dialog id="guide">
+  <button class="close" aria-label="Close">×</button>
+  <h2>Get your Timeline</h2>
+  <div class="tabs" id="devices"><button value="android">Android</button><button value="ios">iPhone / iPad</button><button value="desktop">Desktop</button></div>
+  <ol id="android">
+    <li>Open your phone’s <strong>Settings</strong>. Select <strong>Location → Location Services → Timeline</strong>.</li>
+    <li>Tap <strong>Export Timeline data</strong>, then <strong>Continue</strong>.</li>
+    <li>Choose a folder such as Downloads and tap <strong>Save</strong>.</li>
+  </ol>
+  <ol id="ios">
+    <li>Open <strong>Google Maps</strong>, tap your profile picture and open <strong>Settings</strong>.</li>
+    <li>Under Account settings, tap <strong>Personal content</strong>. Find <strong>Export Timeline data</strong> under Location settings.</li>
+    <li>Tap <strong>Save to Files</strong>, choose a folder and tap <strong>Save</strong>.</li>
+  </ol>
+  <ol id="desktop">
+    <li>Use the Android or iPhone steps above on the phone that recorded your trips.</li>
+    <li>Transfer the saved file to this computer using a cable or AirDrop.</li>
+    <li>Drop the file here or click <strong>Import Timeline</strong>. Look for <strong>Timeline.json</strong> or <strong>location-history.json</strong>.</li>
+  </ol>
+  <details><summary>Missing the export or some trips?</summary><p>Update Google Maps and check Your Timeline on the original phone and account. Menu names vary by version. If Timeline was off, or visits were deleted, past trips may be unavailable. You can still try the demo.</p></details>
+  <div class="actions"><button class="primary import">Import Timeline</button><button class="outline demo">Try demo</button></div>
+</dialog>
+<dialog id="privacy"><button class="close" aria-label="Close">×</button>
+  <h2>Privacy &amp; cookies</h2>
+  <p>Browser mode processes files in this tab. Original mode sends your selected file and any mixed audio to the local Python renderer on this computer. Temporary inputs are removed when the job finishes. Online satellite mode requests tiles from EOX only after confirmation. The Alps demo includes offline satellite tiles. EOX can see your IP and approximate route areas. Cached tiles remain in .local/map-cache until you remove them. No location permission, Google sign-in, cookies or analytics.</p>
+  <p>Start over or close this tab to release the project. Your original files and saved downloads remain on your device. Videos can reveal sensitive places even with labels hidden. Check the preview before sharing.</p>
+  <p>In server mode, the local database keeps a visit count and last visit time. Visits less than 30 minutes apart count together across this instance. No IP address or browser ID is stored.</p>
+  <p>If you opt in, the local list stores your email, consent time and a hash of your removal code until you unsubscribe or delete the local database. Save your removal link. No emails are sent in this version.</p>
+</dialog>
+<dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
+  <p>Use only files you have permission to process and share. Make sure any soundtrack is cleared for your use. This tool is provided as is. Distances, inferred paths and nearby place names are approximate. Never use it for navigation.</p>
+  <p>Alps mosaic and satellite films use EOxCloudless by EOX IT Services GmbH with modified Copernicus Sentinel data 2025 under CC BY-NC-SA 4.0. Personal, noncommercial use only. See maps.eox.at and cloudless.eox.at. Adapted Blue Marble imagery from NASA Earth Observatory / GSFC, Reto Stöckli and Robert Simmon. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
+  <p>Roamframe is independent and is not affiliated with Google or NASA. The demonstration trip is fictional.</p>
+</dialog>
+<dialog id="permission">
+<h2>Render on this computer?</h2>
+<p>The renderer processes your file and any mixed audio locally. It uses the full selected year, including your first and last stops.</p>
+<p id="tilesNotice">Satellite mode requests map tiles from EOX. The requests reveal your IP and approximate travel areas. Tiles stay in the local cache. Personal use only under CC BY-NC-SA 4.0.</p>
+<div class="actions"><button class="primary" id="proceed">Render film</button><button class="outline close">Cancel</button></div>
+</dialog>
+<dialog id="status"><h2 id="heading"></h2><p id="message" role="status"></p>
+  <video hidden playsinline controls id="movie"></video><progress id="progress" max="1"></progress>
+  <div class="actions"><a class="primary" id="download" hidden>Download</a><button class="outline" id="share" hidden>Share</button><button id="cancel">Cancel</button></div>
+</dialog>
+<dialog id="removal"><h2>Leave the mailing list?</h2><p id="removalStatus">Remove this address from the local list.</p><div class="actions"><button class="primary" id="confirm">Unsubscribe</button><button class="close">Close</button></div></dialog>
+<script type="module" src="app.js"></script>
+</body></html>

@@ -1,0 +1,532 @@
+name,latitude,longitude,rank
+Delhi,28.647,77.22,0
+Siliguri,26.724,88.43,0
+Srinagar,34.086,74.81,0
+Milan,45.464,9.19,0
+Zurich,47.38,8.54,0
+Innsbruck,47.27,11.4,0
+Bolzano,46.5,11.35,0
+Verona,45.44,10.99,0
+Venice,45.44,12.33,0
+Jammu,32.73,74.86,1
+Lucknow,26.85,80.95,1
+Patna,25.6,85.14,1
+Varanasi,25.32,82.98,1
+Agra,27.18,78.01,1
+Jaipur,26.91,75.79,1
+Chandigarh,30.74,76.78,1
+Kathmandu,27.71,85.32,1
+Como,45.81,9.086,1
+Lugano,46,8.95,1
+Bellinzona,46.19,9.02,1
+Andermatt,46.63,8.59,1
+Lucerne,47.05,8.31,1
+Chur,46.85,9.53,1
+St. Moritz,46.5,9.84,1
+Trento,46.07,11.12,1
+Cortina,46.54,12.14,1
+Bergamo,45.69,9.67,1
+Brescia,45.54,10.22,1
+Bormio,46.47,10.37,1
+Merano,46.67,11.16,1
+Davos,46.8,9.84,1
+Padua,45.41,11.88,1
+Vicenza,45.55,11.55,1
+Salzburg,47.81,13.04,1
+Turin,45.07,7.69,1
+Genoa,44.41,8.93,1
+Bologna,44.49,11.34,1
+Munich,48.14,11.58,1
+New York,40.71,-74,1
+Paris,48.86,2.35,1
+Cairo,30.04,31.24,1
+Nairobi,-1.29,36.82,1
+Mumbai,19.08,72.88,1
+Lyon,45.76,4.84,1
+Marseille,43.3,5.37,1
+Zanzibar,-6.16,39.19,1
+Bengaluru,12.97,77.59,1
+San Francisco,37.77,-122.42,1
+Barcelona,41.39,2.17,1
+Shanghai,31.23,121.47,1
+Beijing,39.9,116.41,1
+São Paulo,-23.55,-46.63,1
+Rio de Janeiro,-22.91,-43.17,1
+İstanbul,41.01,28.98,1
+Sydney,-33.87,151.2,1
+Cape Town,-33.92,18.42,1
+Kyoto,35.01,135.77,1
+Osaka,34.69,135.5,1
+Chennai,13.08,80.27,1
+Hyderabad,17.38,78.49,1
+Vancouver,49.28,-123.12,1
+Seattle,47.61,-122.33,1
+Miami,25.76,-80.19,1
+Boston,42.36,-71.06,1
+Andorra,42.5,1.517,1
+Dubai,25.3,55.3,1
+Kabul,34.517,69.2,1
+Antigua,17.05,-61.8,1
+Anguilla,18.2,-63.067,1
+Tirane,41.333,19.833,1
+Yerevan,40.183,44.5,1
+Luanda,-8.8,13.233,1
+Buenos Aires,-34.6,-58.45,1
+Cordoba,-31.4,-64.183,1
+Salta,-24.783,-65.417,1
+Jujuy,-24.183,-65.3,1
+Tucuman,-26.817,-65.217,1
+Catamarca,-28.467,-65.783,1
+La Rioja,-29.433,-66.85,1
+San Juan,-31.533,-68.517,1
+Mendoza,-32.883,-68.817,1
+San Luis,-33.317,-66.35,1
+Rio Gallegos,-51.633,-69.217,1
+Ushuaia,-54.8,-68.3,1
+Pago Pago,-14.267,-170.7,1
+Vienna,48.217,16.333,1
+Lord Howe,-31.55,159.083,1
+Hobart,-42.883,147.317,1
+Melbourne,-37.817,144.967,1
+Broken Hill,-31.95,141.45,1
+Brisbane,-27.467,153.033,1
+Lindeman,-20.267,149,1
+Adelaide,-34.917,138.583,1
+Darwin,-12.467,130.833,1
+Perth,-31.95,115.85,1
+Eucla,-31.717,128.867,1
+Aruba,12.5,-69.967,1
+Mariehamn,60.1,19.95,1
+Baku,40.383,49.85,1
+Sarajevo,43.867,18.417,1
+Barbados,13.1,-59.617,1
+Dhaka,23.717,90.417,1
+Brussels,50.833,4.333,1
+Ouagadougou,12.367,-1.517,1
+Sofia,42.683,23.317,1
+Bahrain,26.383,50.583,1
+Bujumbura,-3.383,29.367,1
+Porto-Novo,6.483,2.617,1
+St Barthelemy,17.883,-62.85,1
+Bermuda,32.283,-64.767,1
+Brunei,4.933,114.917,1
+La Paz,-16.5,-68.15,1
+Kralendijk,12.151,-68.277,1
+Noronha,-3.85,-32.417,1
+Belem,-1.45,-48.483,1
+Fortaleza,-3.717,-38.5,1
+Recife,-8.05,-34.9,1
+Araguaina,-7.2,-48.2,1
+Maceio,-9.667,-35.717,1
+Bahia,-12.983,-38.517,1
+Sao Paulo,-23.533,-46.617,1
+Campo Grande,-20.45,-54.617,1
+Cuiaba,-15.583,-56.083,1
+Santarem,-2.433,-54.867,1
+Porto Velho,-8.767,-63.9,1
+Boa Vista,2.817,-60.667,1
+Manaus,-3.133,-60.017,1
+Eirunepe,-6.667,-69.867,1
+Rio Branco,-9.967,-67.8,1
+Nassau,25.083,-77.35,1
+Thimphu,27.467,89.65,1
+Gaborone,-24.65,25.917,1
+Minsk,53.9,27.567,1
+Belize,17.5,-88.2,1
+St Johns,47.567,-52.717,1
+Halifax,44.65,-63.6,1
+Glace Bay,46.2,-59.95,1
+Moncton,46.1,-64.783,1
+Goose Bay,53.333,-60.417,1
+Blanc-Sablon,51.417,-57.117,1
+Toronto,43.65,-79.383,1
+Iqaluit,63.733,-68.467,1
+Atikokan,48.759,-91.622,1
+Winnipeg,49.883,-97.15,1
+Resolute,74.696,-94.829,1
+Rankin Inlet,62.817,-92.083,1
+Regina,50.4,-104.65,1
+Swift Current,50.283,-107.833,1
+Edmonton,53.55,-113.467,1
+Cambridge Bay,69.114,-105.053,1
+Inuvik,68.35,-133.717,1
+Creston,49.1,-116.517,1
+Dawson Creek,55.767,-120.233,1
+Fort Nelson,58.8,-122.7,1
+Whitehorse,60.717,-135.05,1
+Dawson,64.067,-139.417,1
+Cocos,-12.167,96.917,1
+Kinshasa,-4.3,15.3,1
+Lubumbashi,-11.667,27.467,1
+Bangui,4.367,18.583,1
+Brazzaville,-4.267,15.283,1
+Abidjan,5.317,-4.033,1
+Rarotonga,-21.233,-159.767,1
+Santiago,-33.45,-70.667,1
+Coyhaique,-45.567,-72.067,1
+Punta Arenas,-53.15,-70.917,1
+Easter,-27.15,-109.433,1
+Douala,4.05,9.7,1
+Urumqi,43.8,87.583,1
+Bogota,4.6,-74.083,1
+Costa Rica,9.933,-84.083,1
+Havana,23.133,-82.367,1
+Cape Verde,14.917,-23.517,1
+Curacao,12.183,-69,1
+Christmas,-10.417,105.717,1
+Nicosia,35.167,33.367,1
+Famagusta,35.117,33.95,1
+Prague,50.083,14.433,1
+Berlin,52.5,13.367,1
+Busingen,47.7,8.683,1
+Djibouti,11.6,43.15,1
+Copenhagen,55.667,12.583,1
+Dominica,15.3,-61.4,1
+Santo Domingo,18.467,-69.9,1
+Algiers,36.783,3.05,1
+Guayaquil,-2.167,-79.833,1
+Galapagos,-0.9,-89.6,1
+Tallinn,59.417,24.75,1
+El Aaiun,27.15,-13.2,1
+Asmara,15.333,38.883,1
+Madrid,40.4,-3.683,1
+Ceuta,35.883,-5.317,1
+Canary,28.1,-15.4,1
+Addis Ababa,9.033,38.7,1
+Helsinki,60.167,24.967,1
+Fiji,-18.133,178.417,1
+Stanley,-51.7,-57.85,1
+Chuuk,7.417,151.783,1
+Pohnpei,6.967,158.217,1
+Kosrae,5.317,162.983,1
+Faroe,62.017,-6.767,1
+Libreville,0.383,9.45,1
+London,51.508,-0.125,1
+Grenada,12.05,-61.75,1
+Tbilisi,41.717,44.817,1
+Cayenne,4.933,-52.333,1
+Guernsey,49.455,-2.536,1
+Accra,5.55,-0.217,1
+Gibraltar,36.133,-5.35,1
+Nuuk,64.183,-51.733,1
+Danmarkshavn,76.767,-18.667,1
+Scoresbysund,70.483,-21.967,1
+Thule,76.567,-68.783,1
+Banjul,13.467,-16.65,1
+Conakry,9.517,-13.717,1
+Guadeloupe,16.233,-61.533,1
+Malabo,3.75,8.783,1
+Athens,37.967,23.717,1
+South Georgia,-54.267,-36.533,1
+Guatemala,14.633,-90.517,1
+Guam,13.467,144.75,1
+Bissau,11.85,-15.583,1
+Guyana,6.8,-58.167,1
+Hong Kong,22.283,114.15,1
+Tegucigalpa,14.1,-87.217,1
+Zagreb,45.8,15.967,1
+Port-au-Prince,18.533,-72.333,1
+Budapest,47.5,19.083,1
+Jakarta,-6.167,106.8,1
+Pontianak,-0.033,109.333,1
+Makassar,-5.117,119.4,1
+Jayapura,-2.533,140.7,1
+Dublin,53.333,-6.25,1
+Jerusalem,31.781,35.224,1
+Isle of Man,54.15,-4.467,1
+Kolkata,22.533,88.367,1
+Chagos,-7.333,72.417,1
+Baghdad,33.35,44.417,1
+Tehran,35.667,51.433,1
+Reykjavik,64.15,-21.85,1
+Rome,41.9,12.483,1
+Jersey,49.184,-2.107,1
+Jamaica,17.968,-76.793,1
+Amman,31.95,35.933,1
+Tokyo,35.654,139.745,1
+Bishkek,42.9,74.6,1
+Phnom Penh,11.55,104.917,1
+Tarawa,1.417,173,1
+Kanton,-2.783,-171.717,1
+Kiritimati,1.867,-157.333,1
+Comoro,-11.683,43.267,1
+St Kitts,17.3,-62.717,1
+Pyongyang,39.017,125.75,1
+Seoul,37.55,126.967,1
+Kuwait,29.333,47.983,1
+Cayman,19.3,-81.383,1
+Almaty,43.25,76.95,1
+Qyzylorda,44.8,65.467,1
+Qostanay,53.2,63.617,1
+Aqtobe,50.283,57.167,1
+Aqtau,44.517,50.267,1
+Atyrau,47.117,51.933,1
+Oral,51.217,51.35,1
+Vientiane,17.967,102.6,1
+Beirut,33.883,35.5,1
+St Lucia,14.017,-61,1
+Vaduz,47.15,9.517,1
+Colombo,6.933,79.85,1
+Monrovia,6.3,-10.783,1
+Maseru,-29.467,27.5,1
+Vilnius,54.683,25.317,1
+Luxembourg,49.6,6.15,1
+Riga,56.95,24.1,1
+Tripoli,32.9,13.183,1
+Casablanca,33.65,-7.583,1
+Monaco,43.7,7.383,1
+Chisinau,47,28.833,1
+Podgorica,42.433,19.267,1
+Marigot,18.067,-63.083,1
+Antananarivo,-18.917,47.517,1
+Majuro,7.15,171.2,1
+Kwajalein,9.083,167.333,1
+Skopje,41.983,21.433,1
+Bamako,12.65,-8,1
+Yangon,16.783,96.167,1
+Ulaanbaatar,47.917,106.883,1
+Hovd,48.017,91.65,1
+Macau,22.197,113.542,1
+Saipan,15.2,145.75,1
+Martinique,14.6,-61.083,1
+Nouakchott,18.1,-15.95,1
+Montserrat,16.717,-62.217,1
+Malta,35.9,14.517,1
+Mauritius,-20.167,57.5,1
+Maldives,4.167,73.5,1
+Blantyre,-15.783,35,1
+Mexico City,19.4,-99.15,1
+Cancun,21.083,-86.767,1
+Merida,20.967,-89.617,1
+Monterrey,25.667,-100.317,1
+Matamoros,25.833,-97.5,1
+Chihuahua,28.633,-106.083,1
+Ciudad Juarez,31.733,-106.483,1
+Ojinaga,29.567,-104.417,1
+Mazatlan,23.217,-106.417,1
+Bahia Banderas,20.8,-105.25,1
+Hermosillo,29.067,-110.967,1
+Tijuana,32.533,-117.017,1
+Kuala Lumpur,3.167,101.7,1
+Kuching,1.55,110.333,1
+Maputo,-25.967,32.583,1
+Windhoek,-22.567,17.1,1
+Noumea,-22.267,166.45,1
+Niamey,13.517,2.117,1
+Norfolk,-29.05,167.967,1
+Lagos,6.45,3.4,1
+Managua,12.15,-86.283,1
+Amsterdam,52.367,4.9,1
+Oslo,59.917,10.75,1
+Nauru,-0.517,166.917,1
+Niue,-19.017,-169.917,1
+Auckland,-36.867,174.767,1
+Chatham,-43.95,-176.55,1
+Muscat,23.6,58.583,1
+Panama,8.967,-79.533,1
+Lima,-12.05,-77.05,1
+Tahiti,-17.533,-149.567,1
+Marquesas,-9,-139.5,1
+Gambier,-23.133,-134.95,1
+Port Moresby,-9.5,147.167,1
+Bougainville,-6.217,155.567,1
+Manila,14.587,120.968,1
+Karachi,24.867,67.05,1
+Warsaw,52.25,21,1
+Miquelon,47.05,-56.333,1
+Pitcairn,-25.067,-130.083,1
+Puerto Rico,18.468,-66.106,1
+Gaza,31.5,34.467,1
+Hebron,31.533,35.095,1
+Lisbon,38.717,-9.133,1
+Madeira,32.633,-16.9,1
+Azores,37.733,-25.667,1
+Palau,7.333,134.483,1
+Asuncion,-25.267,-57.667,1
+Qatar,25.283,51.533,1
+Reunion,-20.867,55.467,1
+Bucharest,44.433,26.1,1
+Belgrade,44.833,20.5,1
+Kaliningrad,54.717,20.5,1
+Moscow,55.756,37.618,1
+Simferopol,44.95,34.1,1
+Kirov,58.6,49.65,1
+Volgograd,48.733,44.417,1
+Astrakhan,46.35,48.05,1
+Saratov,51.567,46.033,1
+Ulyanovsk,54.333,48.4,1
+Samara,53.2,50.15,1
+Yekaterinburg,56.85,60.6,1
+Omsk,55,73.4,1
+Novosibirsk,55.033,82.917,1
+Barnaul,53.367,83.75,1
+Tomsk,56.5,84.967,1
+Novokuznetsk,53.75,87.117,1
+Krasnoyarsk,56.017,92.833,1
+Irkutsk,52.267,104.333,1
+Chita,52.05,113.467,1
+Yakutsk,62,129.667,1
+Khandyga,62.656,135.554,1
+Vladivostok,43.167,131.933,1
+Ust-Nera,64.56,143.227,1
+Magadan,59.567,150.8,1
+Sakhalin,46.967,142.7,1
+Srednekolymsk,67.467,153.717,1
+Kamchatka,53.017,158.65,1
+Anadyr,64.75,177.483,1
+Kigali,-1.95,30.067,1
+Riyadh,24.633,46.717,1
+Guadalcanal,-9.533,160.2,1
+Mahe,-4.667,55.467,1
+Khartoum,15.6,32.533,1
+Stockholm,59.333,18.05,1
+Singapore,1.283,103.85,1
+St Helena,-15.917,-5.7,1
+Ljubljana,46.05,14.517,1
+Longyearbyen,78,16,1
+Bratislava,48.15,17.117,1
+Freetown,8.5,-13.25,1
+San Marino,43.917,12.467,1
+Dakar,14.667,-17.433,1
+Mogadishu,2.067,45.367,1
+Paramaribo,5.833,-55.167,1
+Juba,4.85,31.617,1
+Sao Tome,0.333,6.733,1
+El Salvador,13.7,-89.2,1
+Lower Princes,18.051,-63.047,1
+Damascus,33.5,36.3,1
+Mbabane,-26.3,31.1,1
+Grand Turk,21.467,-71.133,1
+Ndjamena,12.117,15.05,1
+Kerguelen,-49.353,70.218,1
+Lome,6.133,1.217,1
+Bangkok,13.75,100.517,1
+Dushanbe,38.583,68.8,1
+Fakaofo,-9.367,-171.233,1
+Dili,-8.55,125.583,1
+Ashgabat,37.95,58.383,1
+Tunis,36.8,10.183,1
+Tongatapu,-21.133,-175.2,1
+Istanbul,41.017,28.967,1
+Port of Spain,10.65,-61.517,1
+Funafuti,-8.517,179.217,1
+Taipei,25.05,121.5,1
+Dar es Salaam,-6.8,39.283,1
+Kyiv,50.433,30.517,1
+Kampala,0.317,32.417,1
+Midway,28.217,-177.367,1
+Wake,19.283,166.617,1
+Detroit,42.331,-83.046,1
+Louisville,38.254,-85.759,1
+Monticello,36.83,-84.849,1
+Indianapolis,39.768,-86.158,1
+Vincennes,38.677,-87.529,1
+Winamac,41.051,-86.603,1
+Marengo,38.376,-86.345,1
+Petersburg,38.492,-87.279,1
+Vevay,38.748,-85.067,1
+Chicago,41.85,-87.65,1
+Tell City,37.953,-86.761,1
+Knox,41.296,-86.625,1
+Menominee,45.108,-87.614,1
+Center,47.116,-101.299,1
+New Salem,46.845,-101.411,1
+Beulah,47.264,-101.778,1
+Denver,39.739,-104.984,1
+Boise,43.614,-116.203,1
+Phoenix,33.448,-112.073,1
+Los Angeles,34.052,-118.243,1
+Anchorage,61.218,-149.9,1
+Juneau,58.302,-134.42,1
+Sitka,57.176,-135.302,1
+Metlakatla,55.127,-131.576,1
+Yakutat,59.547,-139.727,1
+Nome,64.501,-165.406,1
+Adak,51.88,-176.658,1
+Honolulu,21.307,-157.858,1
+Montevideo,-34.909,-56.213,1
+Samarkand,39.667,66.8,1
+Tashkent,41.333,69.3,1
+Vatican,41.902,12.453,1
+St Vincent,13.15,-61.233,1
+Caracas,10.5,-66.933,1
+Tortola,18.45,-64.617,1
+St Thomas,18.35,-64.933,1
+Ho Chi Minh,10.75,106.667,1
+Efate,-17.667,168.417,1
+Wallis,-13.3,-176.167,1
+Apia,-13.833,-171.733,1
+Aden,12.75,45.2,1
+Mayotte,-12.783,45.233,1
+Johannesburg,-26.25,28,1
+Lusaka,-15.417,28.283,1
+Harare,-17.833,31.05,1
+Darjeeling,27.04,88.26,2
+Gorakhpur,26.76,83.37,2
+Prayagraj,25.44,81.84,2
+Kanpur,26.45,80.34,2
+Moradabad,28.84,78.76,2
+Bareilly,28.36,79.43,2
+Purnia,25.78,87.48,2
+Ludhiana,30.9,75.85,2
+Amritsar,31.63,74.87,2
+Jalandhar,31.33,75.58,2
+Ambala,30.38,76.78,2
+Udhampur,32.92,75.14,2
+Dehradun,30.32,78.03,2
+Meerut,28.98,77.71,2
+Shimla,31.1,77.17,2
+Karnal,29.69,76.99,2
+Aligarh,27.9,78.09,2
+Katihar,25.54,87.57,2
+Gaya,24.79,85,2
+Bhagalpur,25.24,86.98,2
+Muzaffarpur,26.12,85.39,2
+Gangtok,27.33,88.61,2
+Jalpaiguri,26.52,88.72,2
+Katra,32.99,74.93,3
+Gulmarg,34.05,74.38,3
+Sonamarg,34.3,75.29,3
+Anantnag,33.73,75.15,3
+Banihal,33.44,75.2,3
+Ramban,33.24,75.24,3
+Kishtwar,33.31,75.77,3
+Pathankot,32.27,75.65,3
+Baramulla,34.2,74.34,3
+Pahalgam,34.015,75.32,3
+Bagdogra,26.7,88.32,3
+Mirik,26.89,88.18,3
+Kalimpong,27.06,88.47,3
+Kurseong,26.88,88.28,3
+Malbazar,26.87,88.75,3
+Samsing,27,88.81,3
+Sevoke,26.89,88.47,3
+Panipat,29.39,76.97,3
+Mathura,27.49,77.67,3
+Sonipat,28.99,77.02,3
+Rohtak,28.9,76.58,3
+Hapur,28.73,77.78,3
+Gurugram,28.46,77.03,3
+Noida,28.55,77.38,3
+Ghaziabad,28.68,77.44,3
+Faridabad,28.41,77.31,3
+Bahadurgarh,28.69,76.93,3
+Islampur,26.27,88.2,3
+Kishanganj,26.1,87.95,3
+Greater Noida,28.47,77.5,4
+Dwarka,28.59,77.04,4
+Narela,28.85,77.09,4
+Rohini,28.74,77.09,4
+Chhatarpur,28.5,77.18,4
+Hauz Khas,28.55,77.21,4
+Najafgarh,28.61,76.98,4
+Sohna,28.25,77.07,4
+Bawana,28.8,77.04,4
+Naxalbari,26.68,88.2,4
+Matigara,26.73,88.38,4
+Sukna,26.79,88.36,4
+Ganderbal,34.22,74.77,4
+Pampore,34.01,74.93,4
+Tangmarg,34.06,74.42,4
+Reasi,33.08,74.83,4
+Patnitop,33.09,75.33,4

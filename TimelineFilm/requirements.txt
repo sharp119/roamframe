@@ -1,0 +1,6 @@
+numpy>=1.26,<3
+scipy>=1.12,<2
+opencv-python-headless>=4.10,<6
+skia-python>=138,<150
+requests>=2.32,<3
+imageio-ffmpeg>=0.6,<1

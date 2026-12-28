@@ -44,7 +44,9 @@ Your browser processes the Timeline file, music and video locally. With your con
 
 ## Camera motion
 
-Preview and export share a frame plan. The camera holds on neighborhoods, tightens gradually during longer stays and starts zooming out as the traveller leaves for a distant stop. The five-second full-film option keeps the whole route visible. A five-second excerpt of a longer film uses the original camera movement.
+Preview and export use the same camera. Films of 15 seconds or longer zoom in on the first point for 1.5 seconds before the route starts, then widen gently to frame nearby movement. The camera follows longer journeys when they begin. The final overview holds for two seconds within the chosen duration. The five-second overview keeps the whole route visible and holds for half a second. An excerpt of a longer film keeps the original camera movement.
+
+Pins show likely stops inferred from retained positions, including the first and last points. Town names come from the offline gazetteer. “Near” indicates a match more than 8 km away. Brief visits and overlapping labels can still be omitted, especially in short films.
 
 The marker, glow and month-coloured line follow one gently rounded path. Very brief turns can disappear. The date ruler and distance counter use the underlying trip.
 

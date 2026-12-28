@@ -4,6 +4,7 @@ import { soundtrack } from './record.js'
 import { frameRange, prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engine-plan.js'
 import {
   buildJourneyHierarchy,
+  filmStops,
   filterCuratedPoints,
   filterCuratedActivities,
   computeTravelAnalytics
@@ -1328,11 +1329,12 @@ async function rebuildStudioFilm(initialFrame = null) {
       hiddenNames.delete(leaf.sub)
     }
     const places = journeyPlaces(engineRoute, gaz).filter(place => !hiddenNames.has(place.name))
-    engineFrames = planFrames(engineRoute, portrait, opt.duration, fps)
+    engineFrames = planFrames(engineRoute, portrait, opt.duration, fps, { demo: isDemo })
     atlas ??= createTileAtlas(isDemo ? { demoTiles: await loadDemoTiles() } : {})
     renderer = createFilmRenderer({
       route: engineRoute,
       frames: engineFrames,
+      stops: filmStops(engineRoute, engineFrames, gaz, hiddenNames, fps),
       places,
       portrait,
       fps,

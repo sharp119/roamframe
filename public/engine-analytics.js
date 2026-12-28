@@ -102,7 +102,23 @@ function classifyCell(px, py, gaz) {
     subName = `${Math.abs(lat).toFixed(1)}°${ns}, ${Math.abs(lon).toFixed(1)}°${ew}`
     hubName = bestHubId !== -1 ? nameAt(bestHubId) : 'Remote transit'
   }
-  return { hubName, subName }
+  return { hubName, subName, distance: bestSubDist }
+}
+
+// Resolve stops separately from the capped list of background cities.
+export function filmStops(route, frames, gaz, hiddenNames, fps) {
+  const stops = []
+  for (const idx of route.stopIndices) {
+    const x = route.ptx[idx], y = route.pty[idx]
+    const { subName, distance } = classifyCell(x, y, gaz)
+    if (!Number.isFinite(distance) || hiddenNames.has(subName)) continue
+    const frame = idx === 0 ? 0 : Math.round(frames.fulltick[idx] * fps)
+    const prev = stops.at(-1)
+    if (prev?.name === subName && Math.hypot(prev.x - x, prev.y - y) < 25 && idx !== route.tn.length - 1) continue
+    const label = distance > 8 ? 'Near ' + subName : subName
+    stops.push({ frame, x, y, name: subName, label })
+  }
+  return stops
 }
 
 export function buildJourneyHierarchy(points, gaz) {

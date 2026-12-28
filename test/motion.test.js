@@ -28,7 +28,8 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
     const f = planFrames(town, portrait, 30, fps)
     const stop = 23 * fps
     for (const axis of [f.camX, f.camY]) {
-      assert.ok(axis.subarray(0, stop).every(v => Math.abs(v - axis[0]) < 1e-8))
+      // After the opening move the center stays fixed through local loops.
+      assert.ok(axis.subarray(4 * fps, stop).every(v => Math.abs(v - axis[4 * fps]) < 1e-8))
     }
     assert.ok(f.width[6 * fps] < f.width[0])
     assert.ok(f.width.subarray(7 * fps, stop).every(w => Math.abs(w - f.width[7 * fps]) < 1e-6))
@@ -50,7 +51,7 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
     for (let i = 1; i < f.t.length; i++) {
       assert.ok(Math.abs(f.pathX[i] - f.camX[i]) < 0.44 * f.width[i])
       assert.ok(Math.abs(f.pathY[i] - f.camY[i]) < (portrait ? 0.6 : 0.241) * f.width[i])
-      if (!f.z[i]) {
+      if (!f.z[i] && f.t[i] > 1.5) {
         assert.ok(Math.abs(Math.log(f.width[i] / f.width[i - 1])) < 0.56 / fps)
         assert.ok(Math.abs(f.camX[i] - f.camX[i - 1]) < f.width[i] / fps)
       }
@@ -75,6 +76,25 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
     assert.ok(peak > 0.6 && peak < 0.95)
   })
 
+  test(shape + ' zooms to the first fix before moving, then holds the closing shot', () => {
+    const f = planFrames(road, portrait, 40, fps)
+    const start = 1.5 * fps
+    assert.equal(f.fulltick[0], 1.5)
+    for (let i = 0; i <= start; i++) {
+      assert.equal(f.pathX[i], road.ptx[0])
+      assert.equal(f.camX[i], road.ptx[0])
+      assert.equal(f.camY[i], road.pty[0])
+      assert.equal(f.k[i], 0)
+      if (i) assert.ok(f.width[i] < f.width[i - 1])
+    }
+    assert.ok(f.width[3 * fps] > f.width[start])
+    assert.ok(f.width[6 * fps] < 40, 'a long drive must not dictate local zoom')
+    assert.equal(f.pauseFrame, f.t.length - 2 * fps)
+    for (const axis of [f.width, f.camX, f.camY, f.pathX, f.pathY, f.k, f.tx, f.z]) {
+      assert.equal(new Set(axis.subarray(f.pauseFrame)).size, 1)
+    }
+  })
+
   test(shape + ' five-second film holds an overview throughout', () => {
     const f = planFrames(road, portrait, 5, fps)
     for (const axis of [f.camX, f.camY, f.width]) assert.equal(new Set(axis).size, 1)
@@ -86,7 +106,7 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
 test('rapid alternating noise is rounded while a larger turn remains visible', () => {
   const noisy = trip(601, i => [i / 100, 2 * Math.sin(i / 30) + (i % 2 ? 0.25 : -0.25)])
   const f = planFrames(noisy, false, 30, 30)
-  for (let i = 30; i < 23 * 30; i++) {
+  for (let i = 2 * 30; i < 23 * 30; i++) {
     assert.ok(Math.abs(f.pathY[i] - 2 * Math.sin(f.tx[i] / 30)) < 0.04)
   }
 })

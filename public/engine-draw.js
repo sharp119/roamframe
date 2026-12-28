@@ -63,7 +63,7 @@ function searchRight(arr, val) {
   return lo
 }
 
-export function createFilmRenderer({ route, frames, places, portrait, fps, title, mode, atlas }) {
+export function createFilmRenderer({ route, frames, places, stops = [], portrait, fps, title, mode, atlas }) {
   const W = portrait ? 1080 : 1920
   const H = portrait ? 1920 : 1080
   const centerX = W * 0.5
@@ -89,7 +89,16 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
     return { below, shiftX }
   })
 
-  const chap = buildChapters(frames, places, fps)
+  // One map pin per town. Repeat visits can still get chapter titles.
+  const seenTowns = new Set()
+  const pins = stops.filter(stop => {
+    if (seenTowns.has(stop.name)) return false
+    seenTowns.add(stop.name)
+    return true
+  }).reverse()
+  // On a round trip the final fix may be in a different part of town.
+  if (stops.length) pins.unshift(stops.at(-1))
+  const chap = buildChapters(frames, places, fps, stops)
   const chapterIdx = Int32Array.from(chap.map(c => c[0]))
 
   const dates = new Array(totalFrames)
@@ -219,8 +228,46 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
     const scMin = [0, 0.33, 1.25, 4.7, 13]
     const scDen = [0.4, 0.33, 0.85, 2.7, 5]
 
+    // Reserve space for destinations before placing background names. Each
+    // leader ends at a recorded position, not the nearest town's center.
+    const pinned = new Set()
+    for (const pin of pins) {
+      if (used.length >= 12) break
+      if (pin.frame > i || pinned.has(pin.name)) continue
+      const x = (pin.x - cx) * sc + centerX
+      const y = (pin.y - cy) * sc + centerY
+      if (x < 12 || x > W - 12 || y < (portrait ? 300 : 44) || y > H - (portrait ? 330 : 160)) continue
+      const fs = portrait ? 32 : 29
+      const tw = measureText(ctx, pin.label, 0, fs)
+      const tx = Math.max(tw / 2 + 22, Math.min(W - tw / 2 - 22, x))
+      const upper = portrait ? 454 : 128
+      const lower = H - (portrait ? 474 : 260)
+      const ty = [Math.min(lower, y - 62), Math.max(upper, y + 88)].find(baseline =>
+        baseline >= upper && baseline <= lower && !used.some(([ux, uy, uw]) =>
+          Math.abs(tx - ux) < (tw + uw) / 2 + 22 && Math.abs(baseline - uy) < fs + 28))
+      if (ty === undefined) continue
+      const alpha = (pin.frame === 0 ? 1 : ease((i - pin.frame) / (fps * 0.16))) *
+        ease(Math.min(x, W - x, y, H - y) / 42)
+      if (alpha < 0.02) continue
+      ctx.strokeStyle = hexRgba(WHITE, alpha * 0.9)
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(tx, ty < y ? ty + 8 : ty - fs)
+      ctx.stroke()
+      ctx.fillStyle = hexRgba(PAL[frameMonths[pin.frame]], alpha)
+      ctx.beginPath()
+      ctx.arc(x, y, 7, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      drawText(ctx, pin.label, tx, ty, fs, 0, alpha, 0.5, WHITE, 7)
+      used.push([tx, ty, tw, fs])
+      pinned.add(pin.name)
+    }
+
     for (let idx = 0; idx < places.length; idx++) {
       const p = places[idx]
+      if (pinned.has(p.name)) continue
       let x = (p.x - cx) * sc + centerX
       const y = (p.y - cy) * sc + centerY
       if (x < 0 || y < 0 || x > W || y > H) continue
@@ -430,7 +477,7 @@ export function createFilmRenderer({ route, frames, places, portrait, fps, title
   }
 
   function renderFrame(canvas, frameIndex, onAsyncTile) {
-    const i = Math.max(0, Math.min(totalFrames - 1, frameIndex))
+    const i = Math.max(0, Math.min(frames.pauseFrame ?? totalFrames - 1, frameIndex))
     if (canvas.width !== W || canvas.height !== H) {
       canvas.width = W
       canvas.height = H

@@ -329,6 +329,19 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     timing.splice(idx, 1, ...subW)
   }
 
+  // Use only retained fixes for destination pins. Interpolated flight
+  // arcs and activity boundaries aren't evidence of a stop.
+  const stopIndices = []
+  for (let j = 0; j < ti.length; j++) {
+    const scale = Math.cosh(yi[j] / R)
+    const before = j ? Math.hypot(xi[j] - xi[j - 1], yi[j] - yi[j - 1]) / scale : 0
+    const after = j + 1 < ti.length ? Math.hypot(xi[j] - xi[j + 1], yi[j] - yi[j + 1]) / scale : 0
+    const stayed = j && ti[j] - ti[j - 1] >= 1800 && before <= 4
+    const isolated = before > 40 && after > 40 &&
+      Math.hypot(xi[j - 1] - xi[j + 1], yi[j - 1] - yi[j + 1]) / scale < (before + after) * 0.8
+    if (!j || j === ti.length - 1 || stayed || isolated) stopIndices.push(searchSorted(tn, ti[j]))
+  }
+
   const daysSet = new Set()
   for (let i = 0; i < times.length; i++) daysSet.add(Math.floor(times[i] / 86400))
 
@@ -338,6 +351,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     offset,
     baseMs,
     days: daysSet.size,
+    stopIndices,
     tn: Float64Array.from(tn),
     ptx: Float64Array.from(ptx),
     pty: Float64Array.from(pty),
@@ -349,12 +363,18 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
 }
 
 // Plan the entire film once so playback, seeking and export use the same camera.
-export function planFrames(route, portrait, duration, fps) {
+export function planFrames(route, portrait, duration, fps, { demo = false } = {}) {
   const { ptx, pty, tn, km, weights } = route
   const nSeg = tn.length - 1
-  const tail = Math.min(duration * 0.18, portrait ? 6 : 8)
-  const lead = Math.min(0.35, duration * 0.025)
-  const end = duration - tail
+  // Bookends are part of the selected duration. Keep the five-second
+  // overview compact, so it still has time to trace the route.
+  const short = duration <= 8
+  const lead = short ? 0.25 : 1.5
+  const pause = short ? 0.5 : 2
+  const pullback = short ? 0.5 : Math.min(duration * 0.12, portrait ? 5 : 6)
+  const end = duration - pause - pullback
+  const startIdx = Math.round(lead * fps)
+  const pauseFrame = Math.round((duration - pause) * fps)
   const totalFrames = duration * fps
   const t = new Float64Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) t[i] = i / fps
@@ -397,8 +417,10 @@ export function planFrames(route, portrait, duration, fps) {
   for (const [path, raw] of [[pathX, ptx], [pathY, pty]]) {
     // Ease into the exact endpoints without a last-frame snap.
     const ramp = 2.4 * turnSigma
+    path.fill(raw[0], 0, startIdx + 1)
     for (let i = 0; i < ramp; i++) {
-      path[i] = raw[0] + (path[i] - raw[0]) * ease(i / ramp)
+      const j = startIdx + i
+      path[j] = raw[0] + (path[j] - raw[0]) * ease(i / ramp)
       path[endIdx - i] = raw.at(-1) + (path[endIdx - i] - raw.at(-1)) * ease(i / ramp)
     }
     path.fill(raw.at(-1), endIdx)
@@ -417,29 +439,31 @@ export function planFrames(route, portrait, duration, fps) {
 
   // A full journey compressed into a few seconds leaves too little time
   // for a pan and a return to overview. Hold the whole route in view.
-  const z = t.map(time => ease((time - end) / (tail * 0.82)))
-  if (duration <= 8) {
+  const z = t.map(time => ease((time - end) / pullback))
+  if (short) {
     const camX = new Float64Array(totalFrames).fill(centerX)
     const camY = new Float64Array(totalFrames).fill(centerY)
     const width = new Float64Array(totalFrames).fill(whole)
-    return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick }
+    return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick, pauseFrame }
   }
 
   // Frame a local run once. A box that fits the route, including its turns,
   // is a much steadier target than the current GPS position.
   const focusX = pathX.slice(), focusY = pathY.slice()
   const hold = new Float64Array(totalFrames)
-  const localWidth = Math.min(whole * 1.26, portrait ? 70 : 112)
-  // Pick one initial scale for the film. Leave space for sustained travel
-  // without letting isolated GPS jumps or the next leg start a zoom.
+  const localWidth = Math.min(whole * 1.26, portrait ? 46 : 70)
+  // Use the overall pace only for transit. A flight should never set the
+  // minimum width of a neighborhood shot.
   const travel = new Float64Array(endIdx - fps)
   for (let i = fps; i < endIdx; i++) {
     travel[i - fps] = Math.hypot(pathX[i] - pathX[i - fps], pathY[i] - pathY[i - fps])
   }
   const pace = travel.sort()[Math.floor(travel.length * 0.95)]
-  const openingWidth = Math.max(localWidth, pace * 1.05)
-  const desired = new Float64Array(totalFrames).fill(openingWidth)
-  const minStay = Math.round(fps * 1.8)
+  // The offline demo stops two tile levels earlier than a real import.
+  const minWidth = demo ? Math.min(whole, portrait ? 76 : 124) : 0
+  const transitWidth = Math.max(localWidth, pace * 1.05, minWidth)
+  const desired = new Float64Array(totalFrames).fill(transitWidth)
+  const minStay = Math.round(fps * 1.35)
   const height = portrait ? 0.86 : 0.34
   for (let start = 0; start < endIdx;) {
     let left = pathX[start], right = left, top = pathY[start], bottom = top
@@ -486,12 +510,12 @@ export function planFrames(route, portrait, duration, fps) {
       if (stop === endIdx) until = totalFrames
       focusX.fill((left + right) / 2, start, until)
       focusY.fill((top + bottom) / 2, start, until)
-      const fit = Math.max((right - left) / 0.71, (bottom - top) / height, openingWidth * 0.62)
+      const fit = Math.max(minWidth, (right - left) / 0.71, (bottom - top) / height,
+        Math.min(localWidth * 0.62, portrait ? 17 : 26))
       for (let i = start; i < until; i++) {
         hold[i] = start === 0 ? 1 : ease((i - start) / (fps * 0.65))
-        // Only tighten the shot after the traveller has settled in.
-        const settle = ease(((i - start) / fps - 0.9) / 2.2)
-        desired[i] = openingWidth + (fit - openingWidth) * settle
+        // Keep the frame just wide enough to contain these local loops.
+        desired[i] = fit
       }
     }
     start = stop
@@ -506,7 +530,7 @@ export function planFrames(route, portrait, duration, fps) {
   const release = new Float64Array(totalFrames)
   const span = Math.max(1, Math.round(fps * 0.35))
   let lastHeld = -fps
-  let zoom = Math.log(openingWidth)
+  let zoom = Math.log(desired[0])
   let velocity = 0
   const response = 1 - Math.exp(-10 / fps)
   for (let i = 0; i < totalFrames; i++) {
@@ -516,7 +540,7 @@ export function planFrames(route, portrait, duration, fps) {
     const speed = Math.hypot(rawX[i] - rawX[prev], rawY[i] - rawY[prev]) * fps / span
     const moving = Math.min(whole, speed * (portrait ? 1.95 : 2.35))
     const target = Math.max(desired[i], moving * (1 - hold[i]))
-    const rate = Math.max(-0.55, Math.min(0.55, (Math.log(target) - zoom) * 3))
+    const rate = Math.max(-1.05, Math.min(1.25, (Math.log(target) - zoom) * 2.8))
     velocity += (rate - velocity) * response
     zoom += velocity / fps
     width[i] = Math.exp(zoom)
@@ -543,17 +567,43 @@ export function planFrames(route, portrait, duration, fps) {
   for (let i = 0; i < totalFrames; i++) {
     camX[i] = panX[i] + (camX[i] - panX[i]) * release[i]
     camY[i] = panY[i] + (camY[i] - panY[i]) * release[i]
-    // When a fast leg outruns the zoom, follow the marker at the edge
-    // of the safe area instead of zooming out ahead of departure.
+    // Land on the actual starting point, then widen slightly to the
+    // movement in the first shot. The trip clock stays still during the dive.
+    const intoTrip = ease((t[i] - lead) / 1.15)
+    if (intoTrip < 1) {
+      const near = desired[0] * 0.82
+      const intro = near * Math.pow(2.25, 1 - ease(t[i] / lead))
+      width[i] = intro + (width[i] - intro) * intoTrip
+      camX[i] = ptx[0] + (camX[i] - ptx[0]) * intoTrip
+      camY[i] = pty[0] + (camY[i] - pty[0]) * intoTrip
+    }
+    // On a fast departure widen the view only as the marker travels.
+    // Keep the edge of the usable map clear of the date and distance.
     const dx = pathX[i] - camX[i], dy = pathY[i] - camY[i]
-    const scale = Math.max(1, Math.abs(dx) / (0.41 * width[i]),
-      Math.abs(dy) / ((portrait ? 0.52 : 0.21) * width[i]))
-    camX[i] += dx * (1 - 1 / scale)
-    camY[i] += dy * (1 - 1 / scale)
+    const needed = Math.max(Math.abs(dx) / 0.39, Math.abs(dy) / (portrait ? 0.5 : 0.2))
+    width[i] = Math.max(width[i], needed, i > startIdx ? width[i - 1] * Math.exp(-1.05 / fps) : 0)
+  }
+
+  // A long jump out of a tight shot needs more frames. Spend some of the
+  // steady-shot time on those transitions, keeping the date, marker, route
+  // and camera on one clock and the selected running time unchanged.
+  const clock = t.slice()
+  let extra = 0
+  for (let i = startIdx + 1; i <= endIdx; i++) {
+    const pan = Math.hypot(camX[i] - camX[i - 1], camY[i] - camY[i - 1]) / width[i]
+    const zoomStep = Math.abs(Math.log(width[i] / width[i - 1]))
+    extra += Math.max(0, pan / 0.68 - 1 / fps, zoomStep / 0.35 - 1 / fps)
+    clock[i] += extra
+  }
+  if (extra > 0) {
+    const scale = (t[endIdx] - lead) / (t[endIdx] - lead + extra)
+    for (let i = startIdx; i <= endIdx; i++) clock[i] = lead + (clock[i] - lead) * scale
+    for (const axis of [tx, k, pathX, pathY, camX, camY, width]) axis.set(interpLinear(t, clock, axis))
+    fulltick.set(interpLinear(fulltick, t, clock))
   }
 
   const finalWidth = Math.max(whole, width[endIdx])
-  for (let i = endIdx; i < totalFrames; i++) {
+  for (let i = endIdx; i < pauseFrame; i++) {
     const blend = z[i]
     // Blend with the moving camera so there's no hard stop on arrival.
     // Use the same fraction of the width change for panning to keep the
@@ -564,7 +614,11 @@ export function planFrames(route, portrait, duration, fps) {
     camX[i] += (centerX - camX[i]) * pan
     camY[i] += (centerY - camY[i]) * pan
   }
-  return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick }
+  camX.fill(centerX, pauseFrame)
+  camY.fill(centerY, pauseFrame)
+  width.fill(finalWidth, pauseFrame)
+  z.fill(1, pauseFrame)
+  return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick, pauseFrame }
 }
 
 // Unpack binary Structure-of-Arrays gazetteer (places.pack) and build a 40 km Web Mercator spatial hash index.
@@ -799,9 +853,10 @@ export function journeyPlaces(route, gaz) {
   return result
 }
 
-// Exact replica of chapters(plan, loc, fps) in TimelineFilm/route.py
-export function buildChapters(frames, places, fps) {
-  if (!places.length) return [[0, 'On the move']]
+// Give recorded stops time to be read even if the marker crosses a town
+// in fewer frames than a normal chapter.
+export function buildChapters(frames, places, fps, stops = []) {
+  if (!places.length && !stops.length) return [[0, 'On the move']]
   const total = frames.pathX.length
   const raw = new Array(total)
 
@@ -814,6 +869,13 @@ export function buildChapters(frames, places, fps) {
       if (d < bestD) { bestD = d; bestIdx = j }
     }
     raw[f] = bestD < 28 ? places[bestIdx].name : 'On the move'
+  }
+
+  let nextTitle = 0
+  for (const stop of stops) {
+    if (stop.frame < nextTitle && stop !== stops.at(-1)) continue
+    nextTitle = stop.frame + Math.round(fps * 1.15)
+    raw.fill(stop.label, stop.frame, nextTitle)
   }
 
   const runs = []

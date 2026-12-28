@@ -20,6 +20,7 @@ import {
 import { shadeTilePixels, unpackDemoTiles } from '../public/engine-tiles.js'
 import {
   buildJourneyHierarchy,
+  filmStops,
   filterCuratedPoints,
   computeTravelAnalytics
 } from '../public/engine-analytics.js'
@@ -106,6 +107,29 @@ test('packed 65k-place binary gazetteer and demo tiles unpack and select sparse 
   const pixels = new Uint8ClampedArray(256 * 256 * 4)
   shadeTilePixels(pixels)
   assert.deepEqual([pixels[0], pixels[1], pixels[2], pixels[3]], [4, 17, 26, 255])
+})
+
+test('distant arrivals get pins and chapters without labeling the flight or excluded stops', () => {
+  const raw = gunzipSync(readFileSync(join(ROOT, 'public', 'assets', 'places.pack')))
+  const gaz = decodeGazetteer(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))
+  const start = Date.UTC(2026, 0, 1)
+  const at = (hour, lat, lon) => ({ day: '2026-01-01', zone: 0, t: start + hour * 3600000, lat, lon })
+  const samples = [
+    at(0, 28.6139, 77.209), at(2, 19.076, 72.8777),
+    at(5, 19.076, 72.8777), at(7, 28.6139, 77.209)
+  ]
+  const flights = [[0, 1], [2, 3]].map(([a, b]) => [samples[a].t, samples[b].t, 1150, 'FLYING'])
+  const route = prepareRoute(samples, flights, '2026')
+  const frames = planFrames(route, false, 30, 30)
+  const stops = filmStops(route, frames, gaz, new Set(), 30)
+  assert.ok(route.tn.length > 100)
+  assert.equal(stops.length, 3)
+  assert.equal(stops[0].name, stops[2].name)
+  assert.notEqual(stops[0].name, stops[1].name)
+  assert.equal(stops[0].frame, 0)
+  assert.ok(buildChapters(frames, [], 30, stops).some(([, title]) => title === stops[1].label))
+  const hidden = filmStops(route, frames, gaz, new Set([stops[1].name]), 30)
+  assert.ok(hidden.every(s => s.name !== stops[1].name))
 })
 
 test('client-side ISO-BMFF MP4 muxer outputs valid fast-start H.264 + AAC container verified by ffprobe', async () => {

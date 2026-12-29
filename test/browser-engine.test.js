@@ -136,6 +136,44 @@ test('the trail preserves a loop between frames and hides it when seeking back',
   }
 })
 
+test('map names stay readable, prioritise pins and remain consistent when seeking', () => {
+  const fps = 30
+  const t = Array.from({ length: 90 }, (_, i) => i / fps)
+  const still = t.map(() => 0)
+  const route = { baseMs: Date.UTC(2026, 0, 1), offset: 0, tn: [0, 3], ptx: [0, 0], pty: [0, 0] }
+  const frames = {
+    t, tx: t, k: still, fulltick: [0, 3], pathX: still, pathY: still,
+    camX: still, camY: still, z: still, width: t.map(() => 100)
+  }
+  const stops = [-40, -24, -8, 8, 24, 40].map((x, i) => ({
+    name: 'Pin' + i, label: 'Pin' + i, x, y: 0, frame: i === 5 ? 85 : 0
+  }))
+  const film = createFilmRenderer({ route, frames, places: [], stops, portrait: false, fps, title: 'Trip', atlas: { draw() {} } })
+  const labels = []
+  const ctx = new Proxy({
+    measureText: () => ({ width: 55 }), createLinearGradient: () => ctx, createRadialGradient: () => ctx,
+    fillText(text) { if (ctx.lineWidth === 7) labels.push(text) }
+  }, { get: (target, key) => target[key] ?? (() => {}) })
+  function namesAt(i) {
+    labels.length = 0
+    film.renderFrame({ getContext: () => ctx }, i)
+    return labels.slice()
+  }
+  const first = namesAt(40)
+  assert.equal(first.length, 4)
+  assert.ok(!namesAt(89).includes('Pin5'), 'five frames is too brief to show a name')
+  assert.deepEqual(namesAt(40), first)
+})
+
+test('nearby stops keep a single headline until the trip leaves town', () => {
+  const frames = { pathX: new Float64Array(180), pathY: new Float64Array(180) }
+  frames.pathX.fill(5, 40, 80)
+  frames.pathX.fill(200, 80)
+  const stops = ['Start', 'Suburb', 'Destination'].map((name, i) =>
+    ({ name, label: name, frame: i * 40 }))
+  assert.deepEqual(buildChapters(frames, [], 30, stops), [[0, 'Start'], [80, 'Destination'], [115, 'On the move']])
+})
+
 test('a brief neighboring stop does not suppress the destination chapter', () => {
   const frames = { pathX: new Float64Array(90), pathY: new Float64Array(90) }
   const stops = ['Start', 'Village', 'Town', 'End'].map((name, i) =>

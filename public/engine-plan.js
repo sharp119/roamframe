@@ -447,7 +447,8 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
   const transitWidth = Math.max(localWidth, minWidth)
   const desired = new Float64Array(totalFrames).fill(transitWidth)
   const minStay = Math.round(fps * 0.75)
-  const height = portrait ? 0.86 : 0.34
+  const aspect = portrait ? 16 / 9 : 9 / 16
+  const height = portrait ? 0.96 : 0.36
   for (let start = 0; start < endIdx;) {
     let left = pathX[start], right = left, top = pathY[start], bottom = top
     let stop = start + 1
@@ -482,6 +483,14 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
       right = Math.max(...xs)
       top = Math.min(...ys)
       bottom = Math.max(...ys)
+      // Include turns shorter than a frame when sizing a stationary shot.
+      const firstFix = searchSorted(fulltick, t[first])
+      for (let j = firstFix; j < fulltick.length && fulltick[j] < t[last - 1]; j++) {
+        left = Math.min(left, ptx[j])
+        right = Math.max(right, ptx[j])
+        top = Math.min(top, pty[j])
+        bottom = Math.max(bottom, pty[j])
+      }
       // Use the unsmoothed trip to release a shot. The rounded marker
       // can start turning a few frames before the recorded departure.
       let until = stop
@@ -493,7 +502,9 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
       if (stop === endIdx) until = totalFrames
       focusX.fill((left + right) / 2, start, until)
       focusY.fill((top + bottom) / 2, start, until)
-      const fit = Math.max(minWidth, (right - left) / 0.71, (bottom - top) / height,
+      // Fit the actual local fixes inside the same margins used for tracking.
+      // Rapid loops inside the box should never change zoom or move the camera.
+      const fit = Math.max(minWidth, (right - left) / 0.55, (bottom - top) / (0.49 * aspect),
         Math.min(whole * 1.6, portrait ? 23 : 28))
       for (let i = start; i < until; i++) {
         hold[i] = start === 0 ? 1 : ease((i - start) / (fps * 0.65))
@@ -526,10 +537,10 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     // never pull the zoom out while the traveller is still in town.
     const prev = Math.max(0, i - span)
     const speed = Math.hypot(rawX[i] - rawX[prev], rawY[i] - rawY[prev]) * fps / span
-    const moving = Math.min(whole, speed * (portrait ? 1.95 : 2.35))
-    // Even inside a held area, give fast local crossings enough room.
+    const moving = speed * (portrait ? 1.95 : 2.35)
+    // Only a crossing outside the local shot should drive the zoom.
     const crossing = (travelled[i] - travelled[prev]) * fps / span
-    const target = Math.max(desired[i], moving * (1 - hold[i]), Math.min(whole, crossing * 0.72))
+    const target = Math.max(desired[i], Math.min(whole, Math.max(moving, crossing * 0.72)) * (1 - hold[i]))
     const rate = Math.max(-2.1, Math.min(2.1, (Math.log(target) - zoom) * 4))
     velocity += (rate - velocity) * response
     zoom += velocity / fps
@@ -538,10 +549,10 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     // Release the fixed center from rest, then limit the catch-up pan.
     if (hold[i] === 1) lastHeld = i
     release[i] = ease((i - lastHeld) / (fps * 0.64))
-    const follow = (1 - hold[i]) * release[i]
-    const anchor = release[i] < 1 && !hold[i] ? lastHeld : i
-    panX[i] = focusX[anchor] + (panX[i] - focusX[anchor]) * follow
-    panY[i] = focusY[anchor] + (panY[i] - focusY[anchor]) * follow
+    const x = panX[i] + (focusX[i] - panX[i]) * hold[i]
+    const y = panY[i] + (focusY[i] - panY[i]) * hold[i]
+    panX[i] = release[i] === 1 ? x : focusX[lastHeld] + (x - focusX[lastHeld]) * release[i]
+    panY[i] = release[i] === 1 ? y : focusY[lastHeld] + (y - focusY[lastHeld]) * release[i]
   }
 
   // Round sudden direction changes without letting the camera drift out
@@ -599,20 +610,49 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     for (let i = startIdx + 1; i < endIdx; i++) path[i] = track[i * 6]
   }
 
+  // Smooth sustained crossings only. Require distance on both sides of a
+  // frame so a long flight never rounds off the local trips at either end.
+  const reach = Math.round(fps * 1.25)
+  const transit = new Float64Array(totalFrames)
+  for (let i = startIdx; i < endIdx; i++) {
+    const travel = j => Math.hypot(pathX[i] - pathX[j], pathY[i] - pathY[j])
+    const before = travel(Math.max(startIdx, i - reach))
+    const after = travel(Math.min(endIdx, i + reach))
+    const ground = Math.min(before, after) / Math.cosh(pathY[i] / R)
+    transit[i] = release[i] * ease((ground - 20) / 45) * ease((width[i] - 55) / 60)
+  }
+  const blend = interpLinear(fulltick, t, transit)
+  // Keep the trail on every arrival, even in highly compressed films.
+  for (const index of route.stopIndices ?? []) blend[index] = 0
+  function smoothCrossings(path, points) {
+    const smooth = gauss1d(path, fps * 0.095)
+    const line = interpLinear(fulltick, t, smooth)
+    for (let i = 0; i < line.length; i++) {
+      const delta = line[i] - points[i]
+      line[i] = points[i] + Math.max(-0.75, Math.min(0.75, delta)) * blend[i]
+    }
+    for (let i = startIdx; i < endIdx; i++) {
+      const limit = width[i] * 0.018
+      path[i] += Math.max(-limit, Math.min(limit, smooth[i] - path[i])) * transit[i]
+    }
+    return line
+  }
+  const trailX = smoothCrossings(pathX, ptx)
+  const trailY = smoothCrossings(pathY, pty)
+
   // Keep the center steady for small loops, then gently follow the marker.
   // Limit its screen offset even when it outruns the smoothed pan.
-  const aspect = portrait ? 16 / 9 : 9 / 16
-  for (const [path, camera, scale, inner] of [[pathX, camX, 1, 0.23], [pathY, camY, aspect, 0.215]]) {
+  for (const [path, camera, scale, margin] of [[pathX, camX, 1, 0.29], [pathY, camY, aspect, 0.26]]) {
     const target = camera.slice()
     for (let i = startIdx; i <= endIdx; i++) {
-      const radius = width[i] * scale * inner
+      const radius = width[i] * scale * margin * 0.96
       target[i] = Math.max(path[i] - radius, Math.min(path[i] + radius, camera[i]))
     }
-    const follow = gauss1d(target, fps * 0.068)
+    const follow = gauss1d(target, fps * 0.09)
     for (let i = startIdx + 1; i <= endIdx; i++) {
       const weight = ease(release[i] + Math.abs(target[i] - camera[i]) / (width[i] * scale * 0.2))
       const center = camera[i] + (follow[i] - camera[i]) * weight
-      const edge = (scale === 1 ? 0.29 : 0.26) * width[i] * scale
+      const edge = margin * width[i] * scale
       camera[i] = Math.max(path[i] - edge, Math.min(path[i] + edge, center))
     }
   }
@@ -633,7 +673,7 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
   camY.fill(centerY, pauseFrame)
   width.fill(finalWidth, pauseFrame)
   z.fill(1, pauseFrame)
-  return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick, pauseFrame }
+  return { t, tx, k, pathX, pathY, camX, camY, width, z, fulltick, pauseFrame, trailX, trailY }
 }
 
 // Unpack binary Structure-of-Arrays gazetteer (places.pack) and build a 40 km Web Mercator spatial hash index.
@@ -915,9 +955,22 @@ export function buildChapters(frames, places, fps, stops = []) {
     if (!out.length || out[out.length - 1][1] !== name) out.push([frame, name])
   }
   let prev = 0
-  const minGap = 0.8 * fps
+  const minGap = 1.5 * fps
   for (const [start, stop, name] of runs) {
     if (start - prev >= minGap) add(prev, 'On the move')
+    const last = out.at(-1)
+    if (last && name === 'On the move' && stop - start < minGap) continue
+    // Nearby stops get pins without cycling the headline across suburbs.
+    if (last && last[1] !== 'On the move' && name !== 'On the move') {
+      const j = last[0]
+      const km = Math.hypot(frames.pathX[start] - frames.pathX[j],
+        frames.pathY[start] - frames.pathY[j]) / Math.cosh(frames.pathY[start] / R)
+      const destination = mapped.has(name) && !mapped.has(last[1])
+      if (!destination && km < 20 && start - j < fps * 4) {
+        prev = stop
+        continue
+      }
+    }
     add(out.length ? start : 0, name)
     prev = stop
   }

@@ -46,9 +46,9 @@ Your browser processes the Timeline file, music and video locally. With your con
 
 Preview and export use the same camera. Films of 15 seconds or longer zoom in on the first point for 1.5 seconds before the route starts, then widen gently to frame nearby movement. The camera follows longer journeys when they begin. The final overview holds for two seconds within the chosen duration. The five-second overview keeps the whole route visible and holds for half a second. An excerpt of a longer film keeps the original camera movement.
 
-Pins show likely stops inferred from retained positions, including the first and last points. Town names come from the offline gazetteer. “Near” indicates a match more than 8 km away. Brief visits and overlapping labels can still be omitted, especially in short films.
+Pins show likely stops inferred from retained positions, including the first and last points. Town names come from the offline gazetteer. “Near” indicates a match more than 8 km away. The map shows up to four names at once, prioritising visited places. It skips labels that would flash by too quickly to read.
 
-The month-coloured trail and glow include retained route points even when a loop takes less than one frame. The marker rounds tight turns, and the camera pans when it approaches the edge. Pacing accounts for movement across the screen so local trips get time alongside long crossings. For a busy year, choose a longer film to see individual visits more clearly.
+The camera holds a steady view of local loops and follows the marker near the edges. The month-coloured trail keeps local turns even when a loop takes less than one frame. Long crossings get extra smoothing while recorded stops stay in place. For a busy year, choose a longer film to see individual visits more clearly.
 
 ## Export Formats
 

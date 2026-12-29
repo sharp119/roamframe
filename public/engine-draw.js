@@ -89,8 +89,6 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     return { below, shiftX }
   })
 
-  // Prefer the latest visible visit. drawLabels deduplicates town names
-  // after checking visibility, so a return can move the pin across town.
   const pins = stops.slice().reverse()
   const chap = buildChapters(frames, places, fps, stops)
   const chapterIdx = Int32Array.from(chap.map(c => c[0]))
@@ -107,7 +105,8 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
   // Keep recorded turns that fall between two output frames. Split on the
   // route clock so scrubbing, real-time playback and export reveal the same line.
-  const { ptx, pty, tn } = route
+  const { tn } = route
+  const ptx = frames.trailX ?? route.ptx, pty = frames.trailY ?? route.pty
   const ticks = frames.fulltick
   const history = []
   const monthAt = j => new Date(route.baseMs + route.offset * 60000 + tn[j] * 1000).getUTCMonth()
@@ -231,83 +230,91 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     }
   }
 
-  function drawLabels(ctx, i, sc, tipX, tipY) {
-    const used = []
-    const cx = frames.camX[i], cy = frames.camY[i], zi = frames.z[i]
+  // Plan visible runs once so seeking and playback use the same fades.
+  let labels
+  function planLabels(ctx) {
     const sizes = portrait ? [35, 30, 27, 25, 23] : [32, 27, 25, 23, 21]
-    const scMin = [0, 0.33, 1.25, 4.7, 13]
-    const scDen = [0.4, 0.33, 0.85, 2.7, 5]
+    const minScale = [0, 0.6, 2, 6, 16]
+    const pinSize = portrait ? 32 : 29
+    const widths = new Map()
+    for (const pin of pins) widths.set(pin, measureText(ctx, pin.label, 0, pinSize))
+    for (const p of places) widths.set(p, measureText(ctx, p.name, 0, sizes[p.rank]))
+    const runs = new Map()
+    return Array.from(frames.t, (_, i) => {
+      const sc = W / frames.width[i]
+      const cx = frames.camX[i], cy = frames.camY[i]
+      const used = []
+      function place(item, tx, ty, fs, anchor) {
+        const tw = widths.get(item)
+        if (used.some(u => u.item.name === item.name ||
+          (Math.abs(tx - u.tx) < (tw + u.tw) / 2 + 22 && Math.abs(ty - u.ty) < fs + 28))) return false
+        const above = anchor && ty < anchor.y
+        let run = runs.get(item)
+        if (!run || run.last !== i - 1 || run.above !== above) {
+          run = { first: i, above }
+          runs.set(item, run)
+        }
+        run.last = i
+        used.push({ item, tx, ty, tw, fs, anchor, run })
+        return true
+      }
 
-    // Reserve space for destinations before placing background names. Each
-    // leader ends at a recorded position, not the nearest town's center.
-    const pinned = new Set()
-    for (const pin of pins) {
-      if (used.length >= 12) break
-      if (pin.frame > i || pinned.has(pin.name)) continue
-      const x = (pin.x - cx) * sc + centerX
-      const y = (pin.y - cy) * sc + centerY
-      if (x < 12 || x > W - 12 || y < (portrait ? 300 : 44) || y > H - (portrait ? 330 : 160)) continue
-      const fs = portrait ? 32 : 29
-      const tw = measureText(ctx, pin.label, 0, fs)
-      const tx = Math.max(tw / 2 + 22, Math.min(W - tw / 2 - 22, x))
-      const upper = portrait ? 454 : 128
-      const lower = H - (portrait ? 474 : 260)
-      const ty = [Math.min(lower, y - 62), Math.max(upper, y + 88)].find(baseline =>
-        baseline >= upper && baseline <= lower && !used.some(([ux, uy, uw]) =>
-          Math.abs(tx - ux) < (tw + uw) / 2 + 22 && Math.abs(baseline - uy) < fs + 28))
-      if (ty === undefined) continue
-      const alpha = (pin.frame === 0 ? 1 : ease((i - pin.frame) / (fps * 0.16))) *
-        ease(Math.min(x, W - x, y, H - y) / 42)
-      if (alpha < 0.02) continue
+      // Prefer recent visits. Each leader ends at a recorded position.
+      const upper = portrait ? 454 : 128, lower = H - (portrait ? 474 : 260)
+      for (const pin of pins) {
+        if (used.length >= 4) break
+        if (pin.frame > i) continue
+        const x = (pin.x - cx) * sc + centerX
+        const y = (pin.y - cy) * sc + centerY
+        if (x < 24 || x > W - 24 || y < upper - 85 || y > lower + 60) continue
+        const pad = widths.get(pin) / 2 + 22
+        const tx = Math.max(pad, Math.min(W - pad, x))
+        for (const ty of [Math.min(lower, y - 62), Math.max(upper, y + 88)]) {
+          if (ty >= upper && ty <= lower && place(pin, tx, ty, pinSize, { x, y })) break
+        }
+      }
+
+      // Background towns are context. Keep at most two, away from the marker.
+      const limit = Math.min(4, used.length + 2)
+      for (let idx = 0; idx < places.length && used.length < limit; idx++) {
+        const p = places[idx]
+        if (sc < minScale[p.rank]) continue
+        const fs = sizes[p.rank], tw = widths.get(p)
+        const x = (p.x - cx) * sc + centerX + locSides[idx].shiftX * tw
+        const y = (p.y - cy) * sc + centerY + (locSides[idx].below ? fs + 16 : -19)
+        if (x < tw / 2 + 30 || x > W - tw / 2 - 30 || y < upper || y > lower) continue
+        if (Math.abs(x - centerX - (frames.pathX[i] - cx) * sc) < tw / 2 + 26 &&
+            Math.abs(y - centerY - (frames.pathY[i] - cy) * sc) < fs + 18) continue
+        place(p, x, y, fs)
+      }
+      return used
+    })
+  }
+
+  function drawLabels(ctx, i) {
+    labels ??= planLabels(ctx)
+    for (const { item, tx, ty, fs, anchor, run } of labels[i]) {
+      if (run.last - run.first + 1 < fps * (anchor ? 0.72 : 1.15)) continue
+      const fade = fps * 0.22
+      const alpha = Math.min(run.first === 0 ? 1 : ease((i - run.first) / fade),
+        run.last === totalFrames - 1 ? 1 : ease((run.last - i) / fade))
+      if (!anchor) {
+        drawText(ctx, item.name, tx, ty, fs, 0, alpha * 0.76, 0.5, WHITE, 5)
+        continue
+      }
+      const { x, y } = anchor
       ctx.strokeStyle = hexRgba(WHITE, alpha * 0.9)
       ctx.lineWidth = 2
       ctx.beginPath()
       ctx.moveTo(x, y)
       ctx.lineTo(tx, ty < y ? ty + 8 : ty - fs)
       ctx.stroke()
-      ctx.fillStyle = hexRgba(PAL[frameMonths[pin.frame]], alpha)
+      ctx.fillStyle = hexRgba(PAL[frameMonths[item.frame]], alpha)
       ctx.beginPath()
       ctx.arc(x, y, 7, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
-      drawText(ctx, pin.label, tx, ty, fs, 0, alpha, 0.5, WHITE, 7)
-      used.push([tx, ty, tw, fs])
-      pinned.add(pin.name)
-    }
-
-    for (let idx = 0; idx < places.length; idx++) {
-      const p = places[idx]
-      if (pinned.has(p.name)) continue
-      let x = (p.x - cx) * sc + centerX
-      const y = (p.y - cy) * sc + centerY
-      if (x < 0 || y < 0 || x > W || y > H) continue
-      let fs = sizes[p.rank]
-      if (portrait && zi > 0.01) fs = Math.round(fs * (1 - 0.13 * zi))
-      const tw = measureText(ctx, p.name, 0, fs)
-      const side = locSides[idx]
-      x += side.shiftX * tw
-      const yy = side.below ? y + fs + 16 : y - 19
-
-      let a
-      if (p.rank === 0) {
-        a = ease((Math.min(x - tw * 0.5, W - x - tw * 0.5) - 5) / 42) *
-            ease(Math.min(yy - (portrait ? 390 : 95), (portrait ? H - 425 : H - 190) - yy) / 40)
-      } else {
-        a = ease((Math.min(x - tw * 0.5, W - x - tw * 0.5) - 12) / 65) *
-            ease(Math.min(yy - (portrait ? 410 : 135), (portrait ? H - 475 : H - 246) - yy) / 62) *
-            ease((sc - scMin[p.rank]) / scDen[p.rank])
-      }
-      if (a < 0.02) continue
-
-      a *= ease((Math.max((Math.abs(x - tipX) - tw * 0.5) / 1.2, Math.abs(yy - fs * 0.34 - tipY) - fs * 0.42) - 12) / 24)
-      for (let u = 0; u < used.length; u++) {
-        const [ux, uy, uw, uh] = used[u]
-        a *= ease(Math.max(Math.abs(x - ux) - (tw + uw) * 0.5 - 7, Math.abs(yy - uy) - (fs + uh) * 0.5 - 6) / 20)
-      }
-      if (a < 0.02) continue
-      if (used.length >= 12) break
-      used.push([x, yy, tw, fs])
-      drawText(ctx, p.name, x, yy, fs, 0, a * (1 - p.rank * 0.068), 0.5, WHITE, 5)
+      drawText(ctx, item.label, tx, ty, fs, 0, alpha, 0.5, WHITE, 7)
     }
   }
 
@@ -500,7 +507,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
     const sharp = atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
     drawRoutes(ctx, i, sc, col)
-    drawLabels(ctx, i, sc, tipX, tipY)
+    drawLabels(ctx, i)
     drawHud(ctx, i, col)
     drawOrb(ctx, i, tipX, tipY, col)
     return sharp

@@ -24,6 +24,27 @@ const road = trip(401, i => {
 })
 
 for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60]]) {
+  test(shape + ' rapid local loops keep the same center and scale', () => {
+    const loops = trip(1201, i => [12 * Math.sin(i * 0.21), 8 * Math.cos(i * 0.21)])
+    const f = planFrames(loops, portrait, 30, fps)
+    for (const axis of [f.camX, f.camY, f.width]) {
+      const shot = axis.subarray(5 * fps, 22 * fps)
+      assert.ok(Math.max(...shot) - Math.min(...shot) < 1e-6)
+    }
+    assert.deepEqual([...f.trailX], loops.ptx)
+    assert.deepEqual([...f.trailY], loops.pty)
+  })
+
+  test(shape + ' rounds a long crossing while preserving local turns and recorded stops', () => {
+    const route = trip(1001, i => [2 * Math.max(0, Math.min(i - 200, 600)), i % 2 ? 1 : -1])
+    route.stopIndices = [0, 500, 1000]
+    const f = planFrames(route, portrait, 30, fps)
+    assert.ok(Math.abs(f.trailY[499]) < 0.5)
+    assert.equal(f.trailY[500], route.pty[500])
+    assert.deepEqual([...f.trailY.slice(0, 180)], route.pty.slice(0, 180))
+    assert.deepEqual([...f.trailY.slice(820)], route.pty.slice(820))
+  })
+
   test(shape + ' local loops hold the camera, zoom in gently and keep the trip clock', () => {
     const f = planFrames(town, portrait, 30, fps)
     const stop = 23 * fps

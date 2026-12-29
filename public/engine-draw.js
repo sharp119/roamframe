@@ -89,15 +89,9 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     return { below, shiftX }
   })
 
-  // One map pin per town. Repeat visits can still get chapter titles.
-  const seenTowns = new Set()
-  const pins = stops.filter(stop => {
-    if (seenTowns.has(stop.name)) return false
-    seenTowns.add(stop.name)
-    return true
-  }).reverse()
-  // On a round trip the final fix may be in a different part of town.
-  if (stops.length) pins.unshift(stops.at(-1))
+  // Prefer the latest visible visit. drawLabels deduplicates town names
+  // after checking visibility, so a return can move the pin across town.
+  const pins = stops.slice().reverse()
   const chap = buildChapters(frames, places, fps, stops)
   const chapterIdx = Int32Array.from(chap.map(c => c[0]))
 
@@ -111,15 +105,24 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
   const firstD = dates[0], lastD = dates[totalFrames - 1]
   const period = `${firstD.year !== lastD.year ? firstD.full : firstD.short}  –  ${lastD.full}`
 
-  // The trail is exactly the path the marker traced, even when scrubbing or
-  // zooming. Split for colour and fading only, never swap geometry mid-shot.
+  // Keep recorded turns that fall between two output frames. Split on the
+  // route clock so scrubbing, real-time playback and export reveal the same line.
+  const { ptx, pty, tn } = route
+  const ticks = frames.fulltick
   const history = []
-  const chunk = Math.round(fps * 0.8)
-  for (let first = 0; first < totalFrames - 1;) {
-    const month = frameMonths[first]
-    let last = first + 1
-    while (last < totalFrames - 1 && last - first < chunk && frameMonths[last] === month) last++
-    history.push({ first, last, month })
+  const monthAt = j => new Date(route.baseMs + route.offset * 60000 + tn[j] * 1000).getUTCMonth()
+  for (let first = 0; first < ticks.length - 1;) {
+    const month = monthAt(first)
+    let last = first
+    let left = ptx[first], right = left, top = pty[first], bottom = top
+    do {
+      last++
+      left = Math.min(left, ptx[last])
+      right = Math.max(right, ptx[last])
+      top = Math.min(top, pty[last])
+      bottom = Math.max(bottom, pty[last])
+    } while (last < ticks.length - 1 && ticks[last] - ticks[first] < 0.8 && monthAt(last) === month)
+    history.push({ first, last, month, left, right, top, bottom })
     first = last
   }
 
@@ -166,6 +169,8 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
   function drawRoutes(ctx, i, sc, col) {
     const current = frames.t[i]
+    const tip = searchRight(ticks, current) - 1
+    if (tip < 0) return
     const sw = (portrait ? 4.1 : 3.1) + frames.z[i] * 1.75
     const cx = frames.camX[i], cy = frames.camY[i]
 
@@ -175,19 +180,24 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
     for (let h = 0; h < history.length; h++) {
       const seg = history[h]
-      if (seg.first >= i) break
-      const age = Math.max(0, current - frames.t[seg.last])
+      if (seg.first > tip) break
+      // Skip entire completed stretches outside the current map.
+      if (seg.last <= tip && (seg.right < cx - (centerX + sw) / sc ||
+          seg.left > cx + (W - centerX + sw) / sc || seg.bottom < cy - (centerY + sw) / sc ||
+          seg.top > cy + (H - centerY + sw) / sc)) continue
+      const age = Math.max(0, current - ticks[seg.last])
       let strength = 0.48 + 0.38 * frames.z[i] + (0.47 - 0.38 * frames.z[i]) * Math.exp(-age / 3.3)
       if (seg.month === frameMonths[i]) strength += 0.13 * (1 - frames.z[i])
       ctx.strokeStyle = hexRgba(PAL[seg.month], Math.min(1, strength))
       ctx.beginPath()
-      const last = Math.min(i, seg.last)
+      const last = Math.min(tip, seg.last)
       for (let k = seg.first; k <= last; k++) {
-        const sx = (frames.pathX[k] - cx) * sc + centerX
-        const sy = (frames.pathY[k] - cy) * sc + centerY
+        const sx = (ptx[k] - cx) * sc + centerX
+        const sy = (pty[k] - cy) * sc + centerY
         if (k === seg.first) ctx.moveTo(sx, sy)
         else ctx.lineTo(sx, sy)
       }
+      if (tip < seg.last) ctx.lineTo((frames.pathX[i] - cx) * sc + centerX, (frames.pathY[i] - cy) * sc + centerY)
       ctx.stroke()
     }
 
@@ -204,12 +214,12 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       const s1 = wStart + Math.floor((wLen - 1) * b)
       if (s1 <= s0) continue
       ctx.beginPath()
-      for (let k = s0; k <= s1; k++) {
-        const sx = (frames.pathX[k] - cx) * sc + centerX
-        const sy = (frames.pathY[k] - cy) * sc + centerY
-        if (k === s0) ctx.moveTo(sx, sy)
-        else ctx.lineTo(sx, sy)
+      ctx.moveTo((frames.pathX[s0] - cx) * sc + centerX, (frames.pathY[s0] - cy) * sc + centerY)
+      const end = searchRight(ticks, frames.t[s1])
+      for (let k = searchRight(ticks, frames.t[s0]); k < end; k++) {
+        ctx.lineTo((ptx[k] - cx) * sc + centerX, (pty[k] - cy) * sc + centerY)
       }
+      ctx.lineTo((frames.pathX[s1] - cx) * sc + centerX, (frames.pathY[s1] - cy) * sc + centerY)
       for (const [thick, al] of layers) {
         ctx.lineWidth = thick
         ctx.strokeStyle = hexRgba(col, al * op)

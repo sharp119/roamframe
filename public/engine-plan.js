@@ -379,35 +379,25 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
   const t = new Float64Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) t[i] = i / fps
 
-  const dayCounts = new Map()
-  const segDay = new Int32Array(nSeg)
+  // Share the running time between active days. A transcontinental
+  // crossing should not steal a month's worth of neighborhood trips.
+  const days = new Map()
   for (let i = 0; i < nSeg; i++) {
     const day = Math.floor(tn[i] / 86400)
-    segDay[i] = day
-    dayCounts.set(day, (dayCounts.get(day) || 0) + 1)
+    days.set(day, (days.get(day) || 0) + weights[i])
   }
-  const reserve = Math.min(1.1 / fps, ((end - lead) * 0.4) / Math.max(1, dayCounts.size))
-  let dailySum = 0, weightSum = 0
-  const daily = new Float64Array(nSeg)
-  for (let i = 0; i < nSeg; i++) {
-    const dVal = reserve / dayCounts.get(segDay[i])
-    daily[i] = dVal
-    dailySum += dVal
-    weightSum += weights[i]
-  }
-
   const fulltick = new Float64Array(nSeg + 1)
-  fulltick[0] = lead
-  const rem = end - lead - dailySum
   for (let i = 0; i < nSeg; i++) {
-    fulltick[i + 1] = fulltick[i] + daily[i] + (rem * weights[i]) / Math.max(1e-12, weightSum)
+    const dayWeight = days.get(Math.floor(tn[i] / 86400))
+    fulltick[i + 1] = fulltick[i] + weights[i] / Math.sqrt(Math.max(dayWeight, 0.01))
   }
+  const timeScale = (end - lead) / fulltick[nSeg]
+  for (let i = 0; i <= nSeg; i++) fulltick[i] = lead + fulltick[i] * timeScale
 
   const tx = interpLinear(t, fulltick, tn)
   const k = interpLinear(t, fulltick, km)
 
-  // Smooth position in film time. Use the same points for the marker, wake and
-  // permanent trail. The odometer and date clock above still use the original trip.
+  // Use a low-pass guide for framing, independent of the detailed trail.
   const turnSigma = fps * Math.min(0.047, duration / 300)
   const rawX = interpLinear(t, fulltick, ptx)
   const rawY = interpLinear(t, fulltick, pty)
@@ -452,18 +442,11 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
   const focusX = pathX.slice(), focusY = pathY.slice()
   const hold = new Float64Array(totalFrames)
   const localWidth = Math.min(whole * 1.26, portrait ? 46 : 70)
-  // Use the overall pace only for transit. A flight should never set the
-  // minimum width of a neighborhood shot.
-  const travel = new Float64Array(endIdx - fps)
-  for (let i = fps; i < endIdx; i++) {
-    travel[i - fps] = Math.hypot(pathX[i] - pathX[i - fps], pathY[i] - pathY[i - fps])
-  }
-  const pace = travel.sort()[Math.floor(travel.length * 0.95)]
   // The offline demo stops two tile levels earlier than a real import.
   const minWidth = demo ? Math.min(whole, portrait ? 76 : 124) : 0
-  const transitWidth = Math.max(localWidth, pace * 1.05, minWidth)
+  const transitWidth = Math.max(localWidth, minWidth)
   const desired = new Float64Array(totalFrames).fill(transitWidth)
-  const minStay = Math.round(fps * 1.35)
+  const minStay = Math.round(fps * 0.75)
   const height = portrait ? 0.86 : 0.34
   for (let start = 0; start < endIdx;) {
     let left = pathX[start], right = left, top = pathY[start], bottom = top
@@ -504,14 +487,14 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
       let until = stop
       while (until > last) {
         const x = rawX[until - 1], y = rawY[until - 1]
-        if (x >= left - 0.5 && x <= right + 0.5 && y >= top - 0.5 && y <= bottom + 0.5) break
+        if (x >= left - 0.1 && x <= right + 0.1 && y >= top - 0.1 && y <= bottom + 0.1) break
         until--
       }
       if (stop === endIdx) until = totalFrames
       focusX.fill((left + right) / 2, start, until)
       focusY.fill((top + bottom) / 2, start, until)
       const fit = Math.max(minWidth, (right - left) / 0.71, (bottom - top) / height,
-        Math.min(localWidth * 0.62, portrait ? 17 : 26))
+        Math.min(whole * 1.6, portrait ? 23 : 28))
       for (let i = start; i < until; i++) {
         hold[i] = start === 0 ? 1 : ease((i - start) / (fps * 0.65))
         // Keep the frame just wide enough to contain these local loops.
@@ -523,11 +506,16 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
 
   // Follow the route more closely in transit, with a fixed center in town.
   const compressed = ease((50 - duration) / 35)
-  const sigma = fps * (0.55 + compressed * 0.38)
+  const sigma = fps * (0.36 + compressed * 0.2)
   const panX = gauss1d(focusX, sigma)
   const panY = gauss1d(focusY, sigma)
   const width = new Float64Array(totalFrames)
   const release = new Float64Array(totalFrames)
+  const distance = new Float64Array(ptx.length)
+  for (let i = 1; i < ptx.length; i++) {
+    distance[i] = distance[i - 1] + Math.hypot(ptx[i] - ptx[i - 1], pty[i] - pty[i - 1])
+  }
+  const travelled = interpLinear(t, fulltick, distance)
   const span = Math.max(1, Math.round(fps * 0.35))
   let lastHeld = -fps
   let zoom = Math.log(desired[0])
@@ -539,8 +527,10 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     const prev = Math.max(0, i - span)
     const speed = Math.hypot(rawX[i] - rawX[prev], rawY[i] - rawY[prev]) * fps / span
     const moving = Math.min(whole, speed * (portrait ? 1.95 : 2.35))
-    const target = Math.max(desired[i], moving * (1 - hold[i]))
-    const rate = Math.max(-1.05, Math.min(1.25, (Math.log(target) - zoom) * 2.8))
+    // Even inside a held area, give fast local crossings enough room.
+    const crossing = (travelled[i] - travelled[prev]) * fps / span
+    const target = Math.max(desired[i], moving * (1 - hold[i]), Math.min(whole, crossing * 0.72))
+    const rate = Math.max(-2.1, Math.min(2.1, (Math.log(target) - zoom) * 4))
     velocity += (rate - velocity) * response
     zoom += velocity / fps
     width[i] = Math.exp(zoom)
@@ -552,12 +542,6 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     const anchor = release[i] < 1 && !hold[i] ? lastHeld : i
     panX[i] = focusX[anchor] + (panX[i] - focusX[anchor]) * follow
     panY[i] = focusY[anchor] + (panY[i] - focusY[anchor]) * follow
-    if (i) {
-      const sx = panX[i] - panX[i - 1], sy = panY[i] - panY[i - 1]
-      const step = Math.min(1, width[i] * 0.96 / (fps * Math.hypot(sx, sy)))
-      panX[i] = panX[i - 1] + step * sx
-      panY[i] = panY[i - 1] + step * sy
-    }
   }
 
   // Round sudden direction changes without letting the camera drift out
@@ -581,25 +565,56 @@ export function planFrames(route, portrait, duration, fps, { demo = false } = {}
     // Keep the edge of the usable map clear of the date and distance.
     const dx = pathX[i] - camX[i], dy = pathY[i] - camY[i]
     const needed = Math.max(Math.abs(dx) / 0.39, Math.abs(dy) / (portrait ? 0.5 : 0.2))
-    width[i] = Math.max(width[i], needed, i > startIdx ? width[i - 1] * Math.exp(-1.05 / fps) : 0)
+    width[i] = Math.max(width[i], needed, i > startIdx ? width[i - 1] * Math.exp(-2.6 / fps) : 0)
   }
 
-  // A long jump out of a tight shot needs more frames. Spend some of the
-  // steady-shot time on those transitions, keeping the date, marker, route
-  // and camera on one clock and the selected running time unchanged.
+  // Pay for movement in screen widths, including loops that end back at
+  // their starting point. Share the clock across pan, zoom and the route
+  // so a long, nearly stationary overview doesn't consume the whole film.
   const clock = t.slice()
   let extra = 0
   for (let i = startIdx + 1; i <= endIdx; i++) {
     const pan = Math.hypot(camX[i] - camX[i - 1], camY[i] - camY[i - 1]) / width[i]
     const zoomStep = Math.abs(Math.log(width[i] / width[i - 1]))
-    extra += Math.max(0, pan / 0.68 - 1 / fps, zoomStep / 0.35 - 1 / fps)
+    const progress = (travelled[i] - travelled[i - 1]) / width[i]
+    extra += Math.max(0, pan / 0.56 - 1 / fps, zoomStep / 0.33 - 1 / fps, progress / 0.7 - 1 / fps)
     clock[i] += extra
   }
   if (extra > 0) {
     const scale = (t[endIdx] - lead) / (t[endIdx] - lead + extra)
     for (let i = startIdx; i <= endIdx; i++) clock[i] = lead + (clock[i] - lead) * scale
-    for (const axis of [tx, k, pathX, pathY, camX, camY, width]) axis.set(interpLinear(t, clock, axis))
+    for (const axis of [camX, camY, width, release]) axis.set(interpLinear(t, clock, axis))
     fulltick.set(interpLinear(fulltick, t, clock))
+    tx.set(interpLinear(t, fulltick, tn))
+    k.set(interpLinear(t, fulltick, km))
+  }
+
+  // As in the original renderer, sample the route six times per frame.
+  // Do it on the final clock so short visits survive transition retiming.
+  const times = new Float64Array((totalFrames - 1) * 6 + 1)
+  for (let i = 0; i < times.length; i++) times[i] = i / (fps * 6)
+  const radius = fps * 6 * (portrait ? 0.02 : 0.031)
+  for (const [path, points] of [[pathX, ptx], [pathY, pty]]) {
+    const track = gauss1d(interpLinear(times, fulltick, points), radius)
+    for (let i = startIdx + 1; i < endIdx; i++) path[i] = track[i * 6]
+  }
+
+  // Keep the center steady for small loops, then gently follow the marker.
+  // Limit its screen offset even when it outruns the smoothed pan.
+  const aspect = portrait ? 16 / 9 : 9 / 16
+  for (const [path, camera, scale, inner] of [[pathX, camX, 1, 0.23], [pathY, camY, aspect, 0.215]]) {
+    const target = camera.slice()
+    for (let i = startIdx; i <= endIdx; i++) {
+      const radius = width[i] * scale * inner
+      target[i] = Math.max(path[i] - radius, Math.min(path[i] + radius, camera[i]))
+    }
+    const follow = gauss1d(target, fps * 0.068)
+    for (let i = startIdx + 1; i <= endIdx; i++) {
+      const weight = ease(release[i] + Math.abs(target[i] - camera[i]) / (width[i] * scale * 0.2))
+      const center = camera[i] + (follow[i] - camera[i]) * weight
+      const edge = (scale === 1 ? 0.29 : 0.26) * width[i] * scale
+      camera[i] = Math.max(path[i] - edge, Math.min(path[i] + edge, center))
+    }
   }
 
   const finalWidth = Math.max(whole, width[endIdx])
@@ -871,9 +886,15 @@ export function buildChapters(frames, places, fps, stops = []) {
     raw[f] = bestD < 28 ? places[bestIdx].name : 'On the move'
   }
 
+  const mapped = new Set(places.map(p => p.name))
   let nextTitle = 0
-  for (const stop of stops) {
+  for (const [index, stop] of stops.entries()) {
     if (stop.frame < nextTitle && stop !== stops.at(-1)) continue
+    // When two arrivals are too close to read separately, give the title
+    // to the mapped destination. Both visits still get their own pins.
+    const next = stops[index + 1]
+    if (index && next && next.frame - stop.frame < fps * 0.6 &&
+        !mapped.has(stop.name) && mapped.has(next.name)) continue
     nextTitle = stop.frame + Math.round(fps * 1.15)
     raw.fill(stop.label, stop.frame, nextTitle)
   }

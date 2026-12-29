@@ -58,6 +58,27 @@ for (const [shape, portrait, fps] of [['wide', false, 30], ['vertical', true, 60
     }
   })
 
+  test(shape + ' follows a northwest crossing and gives time to local trips after arrival', () => {
+    const journey = trip(601, i => {
+      const travel = Math.min(1, Math.max(0, (i - 100) / 100))
+      const side = i < 200 ? 0 : Math.sin((i - 200) * Math.PI / 50)
+      return [-1200 * travel - 14 * side, -480 * travel - 16 * side]
+    })
+    journey.weights.fill(40, 100, 200)
+    journey.tn = journey.tn.map(i => i * 864)
+    const f = planFrames(journey, portrait, 60, fps)
+    const aspect = portrait ? 16 / 9 : 9 / 16
+    for (let i = 0; i < f.t.length && !f.z[i]; i++) {
+      assert.ok(Math.abs(f.pathX[i] - f.camX[i]) <= 0.291 * f.width[i])
+      assert.ok(Math.abs(f.pathY[i] - f.camY[i]) <= 0.261 * f.width[i] * aspect)
+    }
+    const settled = Math.ceil((f.fulltick[200] + 5) * fps)
+    assert.ok(f.width[settled] < 80 && f.camX[settled] < -1180 && f.camY[settled] < -460)
+    for (let i = 200; i < 600; i += 50) {
+      assert.ok(f.fulltick[i + 50] - f.fulltick[i] > 1)
+    }
+  })
+
   test(shape + ' starts the pullback when the trip leaves town', () => {
     const f = planFrames(road, portrait, 40, fps)
     const departure = f.t.findIndex(t => t >= f.fulltick[180])

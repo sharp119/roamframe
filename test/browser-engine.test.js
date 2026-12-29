@@ -8,6 +8,7 @@ import { Script } from 'node:vm'
 import { deflateRawSync, gunzipSync } from 'node:zlib'
 
 import { parseTimeline } from '../public/route.js'
+import { createFilmRenderer } from '../public/engine-draw.js'
 import {
   project,
   frameRange,
@@ -107,6 +108,40 @@ test('packed 65k-place binary gazetteer and demo tiles unpack and select sparse 
   const pixels = new Uint8ClampedArray(256 * 256 * 4)
   shadeTilePixels(pixels)
   assert.deepEqual([pixels[0], pixels[1], pixels[2], pixels[3]], [4, 17, 26, 255])
+})
+
+test('the trail preserves a loop between frames and hides it when seeking back', () => {
+  const route = {
+    baseMs: Date.UTC(2026, 0, 1), offset: 0, tn: [0, 1, 2, 3, 4],
+    ptx: [0, 0, 2, 0, 0], pty: [0, 0, -1, 0, 0]
+  }
+  const still = [0, 0, 0]
+  const frames = {
+    t: [0, 0.5, 1], tx: [0, 0.9, 3.9], k: [0, 0, 4], fulltick: [0.1, 0.501, 0.502, 0.503, 1.1],
+    pathX: still, pathY: still, camX: still, camY: still, z: still, width: [100, 100, 100]
+  }
+  const film = createFilmRenderer({ route, frames, places: [], portrait: false, fps: 2, title: 'Trip', atlas: { draw() {} } })
+  let loop
+  const ctx = new Proxy({
+    measureText: () => ({ width: 10 }), createLinearGradient: () => ctx, createRadialGradient: () => ctx,
+    lineTo(x, y) {
+      const scale = film.W / 100
+      if (x === film.W / 2 + 2 * scale && y === film.H * 0.456 - scale) loop = true
+    }
+  }, { get: (target, key) => target[key] ?? (() => {}) })
+  for (const index of [1, 2, 1]) {
+    loop = false
+    film.renderFrame({ getContext: () => ctx }, index)
+    assert.equal(loop, index === 2)
+  }
+})
+
+test('a brief neighboring stop does not suppress the destination chapter', () => {
+  const frames = { pathX: new Float64Array(90), pathY: new Float64Array(90) }
+  const stops = ['Start', 'Village', 'Town', 'End'].map((name, i) =>
+    ({ name, label: name, frame: [0, 36, 44, 82][i] }))
+  const places = [{ name: 'Town', x: 150, y: 0 }]
+  assert.ok(buildChapters(frames, places, 30, stops).some(([i, label]) => i === 44 && label === 'Town'))
 })
 
 test('distant arrivals get pins and chapters without labeling the flight or excluded stops', () => {

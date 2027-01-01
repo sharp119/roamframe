@@ -54,7 +54,15 @@ function spike(a, b, c) {
     distance(a, c) < 0.35 * (left + right)
 }
 
-export function parseTimeline(data) {
+export function parseTimeline(data, year) {
+  const parser = timelineParser(year)
+  parser.consume(data)
+  return parser.finish()
+}
+
+export function timelineParser(year) {
+  let raw = []
+  let reduced = 0
   const fixes = []
   const flights = []
   const activities = []
@@ -71,95 +79,113 @@ export function parseTimeline(data) {
       skipped++
       return
     }
-    if (fixes.length >= MAX_POINTS) throw new Error('Over 500,000 points. Try a smaller Timeline export.')
     const day = new Date(local).toISOString().slice(0, 10)
+    if (year && !day.startsWith(year + '-')) return
+    // Only thin dense stationary samples on large imports. Keep visits, turns and gaps.
+    const last = fixes.at(-1)
+    if (fixes.length >= 100000 && !estimated && !last.estimated && last.day === day &&
+        t > last.t && t - last.t < 15000 && distance(last,{lat,lon}) < 0.005) {
+      reduced++
+      return
+    }
+    if (fixes.length >= MAX_POINTS) throw new Error('Over 500,000 points. Import one year at a time.')
     fixes.push({lat, lon, t, day, zone:offset, estimated, flight: false})
     if (!estimated) observations++
   }
 
-  const segments = Array.isArray(data) ? data : list(data?.semanticSegments)
-  for (const row of segments) {
-    const start = instant(row?.startTime, row?.startTimeTimezoneUtcOffsetMinutes)
-    const end = instant(row?.endTime, row?.endTimeTimezoneUtcOffsetMinutes ?? start.offset)
-    for (const p of list(row?.timelinePath)) {
-      const minutes = number(p?.durationMinutesOffsetFromStartTime)
-      const time = p?.time != null ? instant(p.time, start.offset) :
-        {t: minutes >= 0 ? start.t + minutes * minute : NaN, offset: start.offset}
-      add(p?.point, time)
-      if (data?.semanticSegments && p?.time && typeof p.point === 'string' && fixes.at(-1)?.t === time.t)
-        pathYears.add(fixes.at(-1).day.slice(0,4))
-    }
-    if (row?.visit) add(row.visit.topCandidate?.placeLocation, start, true)
-    if (row?.activity) {
-      const activity = row.activity
-      const km = Number(activity.distanceMeters) / 1000
-      if (km > 0 && Number.isFinite(km) && start.t < end.t) activities.push([start.t,end.t,km,activity.topCandidate?.type||''])
-      const type = activity.topCandidate?.type
-      if (typeof type === 'string' && /flight|flying|airplane/i.test(type) && start.t < end.t) {
-        flights.push([start.t, end.t])
+  function consume(data) {
+    const segments = Array.isArray(data) ? data : list(data?.semanticSegments)
+    for (const row of segments) {
+      const start = instant(row?.startTime, row?.startTimeTimezoneUtcOffsetMinutes)
+      const end = instant(row?.endTime, row?.endTimeTimezoneUtcOffsetMinutes ?? start.offset)
+      for (const p of list(row?.timelinePath)) {
+        const minutes = number(p?.durationMinutesOffsetFromStartTime)
+        const time = p?.time != null ? instant(p.time, start.offset) :
+          {t: minutes >= 0 ? start.t + minutes * minute : NaN, offset: start.offset}
+        add(p?.point, time)
+        if (data?.semanticSegments && p?.time && typeof p.point === 'string' && fixes.at(-1)?.t === time.t)
+          pathYears.add(fixes.at(-1).day.slice(0,4))
       }
-      if (activity.start) add(activity.start, start, true)
-      if (activity.end) add(activity.end, end, true)
+      if (row?.visit) add(row.visit.topCandidate?.placeLocation, start, true)
+      if (row?.activity) {
+        const activity = row.activity
+        const km = Number(activity.distanceMeters) / 1000
+        if (km > 0 && Number.isFinite(km) && start.t < end.t) activities.push([start.t,end.t,km,activity.topCandidate?.type||''])
+        const type = activity.topCandidate?.type
+        if (typeof type === 'string' && /flight|flying|airplane/i.test(type) && start.t < end.t) {
+          flights.push([start.t, end.t])
+        }
+        if (activity.start) add(activity.start, start, true)
+        if (activity.end) add(activity.end, end, true)
+      }
     }
-  }
 
-  for (const row of list(data?.locations)) add(row, instant(row?.timestamp ?? row?.timestampMs))
-  for (const row of list(data?.timelineObjects)) {
-    const leg = row?.activitySegment ?? row?.placeVisit
-    const duration = leg?.duration
-    const start = instant(duration?.startTimestamp ?? duration?.startTimestampMs)
-    const end = instant(duration?.endTimestamp ?? duration?.endTimestampMs)
-    if (row?.placeVisit) {
-      add(leg.location, start, true)
-    } else if (leg) {
-      if (leg.activityType === 'FLYING' && start.t < end.t) flights.push([start.t, end.t])
-      add(leg.startLocation, start, true)
-      for (const p of list(leg.simplifiedRawPath?.points)) add(p, instant(p?.timestamp ?? p?.timestampMs))
-      add(leg.endLocation, end, true)
+    for (const row of list(data?.locations)) add(row, instant(row?.timestamp ?? row?.timestampMs))
+    for (const row of list(data?.timelineObjects)) {
+      const leg = row?.activitySegment ?? row?.placeVisit
+      const duration = leg?.duration
+      const start = instant(duration?.startTimestamp ?? duration?.startTimestampMs)
+      const end = instant(duration?.endTimestamp ?? duration?.endTimestampMs)
+      if (row?.placeVisit) {
+        add(leg.location, start, true)
+      } else if (leg) {
+        if (leg.activityType === 'FLYING' && start.t < end.t) flights.push([start.t, end.t])
+        add(leg.startLocation, start, true)
+        for (const p of list(leg.simplifiedRawPath?.points)) add(p, instant(p?.timestamp ?? p?.timestampMs))
+        add(leg.endLocation, end, true)
+      }
     }
-  }
 
-  // Raw positions normally duplicate recent segments. Only use them for missing paths.
-  if (observations < 2) {
-    for (const row of list(data?.rawSignals)) {
+    if (observations >= 2) raw = []
+    else for (const row of list(data?.rawSignals)) {
       const p = row?.position
-      if (p) add(p, instant(p.timestamp ?? row.timestamp))
+      if (!p) continue
+      const time = instant(p.timestamp ?? row.timestamp)
+      if (year && new Date(time.t + time.offset * minute).getUTCFullYear() !== Number(year)) continue
+      if (raw.length <= MAX_POINTS) raw.push([coordinates(p).join(','),time,number(p.accuracyMeters ?? p.accuracy)])
     }
   }
-  fixes.sort((a, b) => a.t - b.t || a.estimated - b.estimated)
-  flights.sort((a, b) => a[0] - b[0])
+  function finish() {
+    if (observations < 2) for (const [point,time,accuracy] of raw) {
+      if (accuracy > 500) skipped++
+      else add(point,time)
+    }
+    fixes.sort((a, b) => a.t - b.t || a.estimated - b.estimated)
+    flights.sort((a, b) => a[0] - b[0])
 
-  const points = []
-  let flight = 0
-  let removed = 0
-  let lastFix
-  let next = 0
-  for (let i = 0; i < fixes.length; i++) {
-    const p = fixes[i]
-    if (p.t === fixes[i - 1]?.t) {
-      skipped++
-      continue
+    const points = []
+    let flight = 0
+    let removed = 0
+    let lastFix
+    let next = 0
+    for (let i = 0; i < fixes.length; i++) {
+      const p = fixes[i]
+      if (p.t === fixes[i - 1]?.t) {
+        skipped++
+        continue
+      }
+      // Don't zig-zag to a visit centroid or inferred endpoint beside an actual GPS fix.
+      if (p.estimated) {
+        next = Math.max(i + 1, next)
+        while (fixes[next]?.estimated) next++
+        if (p.t - lastFix?.t < 5 * minute || fixes[next]?.t - p.t < 5 * minute) continue
+      } else {
+        lastFix = p
+      }
+      while (flight < flights.length && flights[flight][1] < p.t) flight++
+      p.flight = flight < flights.length && flights[flight][0] <= p.t
+      if (points.length >= 2 && spike(points.at(-2), points.at(-1), p)) {
+        points.pop()
+        removed++
+      }
+      points.push(p)
     }
-    // Don't zig-zag to a visit centroid or inferred endpoint beside an actual GPS fix.
-    if (p.estimated) {
-      next = Math.max(i + 1, next)
-      while (fixes[next]?.estimated) next++
-      if (p.t - lastFix?.t < 5 * minute || fixes[next]?.t - p.t < 5 * minute) continue
-    } else {
-      lastFix = p
+    if (points.length < 2) {
+      throw new Error('No usable journey found. Choose a Timeline JSON with at least two dated locations.')
     }
-    while (flight < flights.length && flights[flight][1] < p.t) flight++
-    p.flight = flight < flights.length && flights[flight][0] <= p.t
-    if (points.length >= 2 && spike(points.at(-2), points.at(-1), p)) {
-      points.pop()
-      removed++
-    }
-    points.push(p)
+    return {points, skipped, removed, reduced, activities, pathYears: [...pathYears]}
   }
-  if (points.length < 2) {
-    throw new Error('No usable journey found. Choose a Timeline JSON with at least two dated locations.')
-  }
-  return {points, skipped, removed, activities, pathYears: [...pathYears]}
+  return {consume,finish}
 }
 
 // Use one consistent estimate for all formats, including missing spans.

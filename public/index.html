@@ -47,7 +47,7 @@
 </header>
 
 <main>
-<input type="file" id="file" accept=".json,.zip,application/json,application/zip" hidden>
+<input type="file" id="file" accept=".json,.zip,.gpx,.kml,.csv,application/json,application/zip" hidden>
 
 <dialog id="photoPicker" aria-labelledby="pickerTitle">
   <button class="close" aria-label="Close">×</button>
@@ -66,6 +66,7 @@
     <div class="actions">
       <button class="primary import"><svg><use href="#upload"/></svg>Create your timeline</button>
       <button class="outline demo"><svg><use href="#play"/></svg>Explore demo</button>
+      <span id="draftOptions" hidden><button class="link" id="recover">Recover draft</button> · <button class="link" id="deleteDraft">Delete draft</button></span>
       <button class="outline resumeBtn" id="resume" hidden></button>
     </div>
     <button class="link" data-open="guide">Where do I find my Google Timeline? <span>↗</span></button>
@@ -139,7 +140,7 @@
   <h2 id="createTitle">Create your timeline</h2>
   <p id="createNote">Start with one source. You can add more later.</p>
   <div class="choices">
-    <button data-method="google"><svg><use href="#upload"/></svg><span>Google Timeline<small>Choose a JSON or ZIP file</small></span>→</button>
+    <button data-method="google"><svg><use href="#upload"/></svg><span>Timeline or track<small>JSON, ZIP, GPX, KML or CSV</small></span>→</button>
     <button data-method="photos"><svg><use href="#imageIcon"/></svg><span>Import photos<small>Use original photos with dates and GPS. Fill in missing details here.</small></span>→</button>
     <button data-method="manual"><svg viewBox="0 0 24 24"><path d="M12 21Q4 13 4 9a8 8 0 1 1 16 0q0 4-8 12Z"/><circle cx="12" cy="9" r="3"/></svg><span>Build manually<small>Search for a city or drop a pin, then choose a date or month.</small></span>→</button>
   </div>
@@ -190,6 +191,8 @@
           <button id="undoEdit" disabled>Undo</button><button id="redoEdit" disabled>Redo</button>
         </div>
         <p id="importInfo" role="status" hidden></p>
+        <label><input type="checkbox" autocomplete="off" id="autosave"> Save a local draft for 24h</label>
+        <p id="draftStatus" role="status">Includes locations and hidden stops. No photos or music.</p>
         <button id="photoSummary" hidden></button>
         <button id="overlap" class="textAccent" hidden></button>
         <select id="sourceFilter" aria-label="Filter journey by source" hidden></select>
@@ -429,7 +432,7 @@
     <output id="metricsLog" hidden></output>
   </section>
   <p>Your photos, manual stops, Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
-  <p>Photo previews stay in this tab. Saved project files contain dates and locations, including hidden stops. They omit the original photos and music. Keep the files private.</p>
+  <p>Photo previews stay in this tab. Optional local drafts expire 24 hours after the last edit. We remove expired drafts while open or on your next visit. Uncheck draft saving to delete the draft. Saved project files contain dates and locations, including hidden stops. They omit the original photos and music. Keep the files private.</p>
   <p>Only Satellite uses external map tiles. With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in or cookies required.</p>
   <p>Saved videos expire after 24 hours. This page removes expired files while open or when you next visit. Choose “Clear all” to remove them now. Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>

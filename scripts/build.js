@@ -371,7 +371,7 @@ export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
 
   // 2. Bundle & minify main application graph
   const appJs = bundleModules(
-    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'map-styles.js', 'engine-draw.js', 'engine-mp4.js', 'metrics.js', 'journey.js', 'stop-editor.js', 'photos.js', 'builder.js', 'app.js'],
+    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'map-styles.js', 'engine-draw.js', 'engine-mp4.js', 'metrics.js', 'journey.js', 'stop-editor.js', 'photos.js', 'tracks.js', 'drafts.js', 'builder.js', 'app.js'],
     { "new Worker('worker.js', { type: 'module' })": `new Worker('${workerFile}')` }
   )
   const appFile = `a.${hashOf(appJs)}.js`

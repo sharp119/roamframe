@@ -1255,8 +1255,19 @@ function openFile(file) {
   const type = /\.(json|zip)$/i.exec(file.name)?.[1].toLowerCase() || 'other'
   track('import_start', { file_type: type, bytes: file.size })
   if (type === 'other' || !file.size || file.size > 150 * 1024 ** 2) {
+    track('reliability',{reason:file.size ? 'size' : 'invalid'})
     finishImport('error', 'validation')
     return errorBox(type === 'other' ? 'Choose a .json or .zip Timeline export.' : 'Use a nonempty JSON or ZIP file up to 150 MB.')
+  }
+  let year = ''
+  if (file.size > 20 * 1024 ** 2 || type === 'zip') {
+    year = prompt('Import one year to save memory, or leave blank for all years.','')
+    if (year === null) return finishImport('cancel','validation')
+    year = year.trim()
+    if (year && !/^(19|[2-9]\d)\d\d$/.test(year)) {
+      finishImport('error','validation')
+      return errorBox('Enter a year such as 2026.')
+    }
   }
   status('Reading your Timeline', 'Grouping cities, sub-places and travel analytics privately in your browser…', true)
   try {
@@ -1265,16 +1276,24 @@ function openFile(file) {
     worker.onmessage = async e => {
       worker?.terminate(); worker = null
       finishImport(e.data.error ? 'error' : 'success', 'parse', e.data.points?.length)
-      if (e.data.error) return errorBox(e.data.error)
+      if (e.data.error) {
+        track('reliability',{reason:/No usable/.test(e.data.error)?'no_points':/MB|500,000/.test(e.data.error)?'size':'invalid'})
+        return errorBox(e.data.error)
+      }
       try {
         await loadGazetteer()
         $('status').close()
         await builder.google(e.data)
+        if (data?.project) {
+          $('importInfo').hidden = false
+          $('importInfo').textContent = [e.data.fileCount+' file(s)',e.data.points.length+' usable points',
+            e.data.skipped+' skipped', e.data.removed+' GPS jumps removed',e.data.reduced+' stationary points merged'].join(' · ')
+        }
       } catch (err) {
         errorBox(err.message || 'Could not open this journey.')
       }
     }
-    worker.postMessage(file)
+    worker.postMessage({file,year})
   } catch {
     finishImport('error', 'worker')
     errorBox('This browser cannot read the file locally. Try a modern Chrome, Safari, Edge or Firefox browser.')
@@ -1430,7 +1449,7 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
       return period === 'all' || (period === 'custom' ? day >= from && day <= to : day.startsWith(period === 'month' ? $('month').value : period))
     })
     const observed = samples.filter(p => !p.estimated)
-    if (observed.length >= 2) samples = samples.filter(p => !p.estimated || p.stopId)
+    if (observed.length >= 2) samples = samples.filter(p => !p.estimated || p.stopId || p.track)
     if (!samples.length) throw new Error(data.project?.photos.length && !data.points.length
       ? 'Review your photos to fill in missing dates or locations.'
       : 'No stops here yet. Add a stop or change the filters.')

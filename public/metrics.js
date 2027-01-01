@@ -17,7 +17,7 @@ const metricsFields = {
   source: ['demo', 'import', 'shelf', 'manual', 'photos', 'mixed'],
   format: ['tall', 'wide'],
   kind: ['clip', 'full', 'poster', 'png', 'pdf'],
-  file_type: ['json', 'zip', 'other'],
+  file_type: ['json', 'zip', 'gpx', 'kml', 'csv', 'other'],
   outcome: ['success', 'cancel', 'error'],
   stage: ['validation', 'worker', 'parse', 'maps', 'rendering', 'finalizing'],
   container: ['mp4', 'webm'],

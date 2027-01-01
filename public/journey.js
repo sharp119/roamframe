@@ -83,7 +83,7 @@ export function unpackJourney(text) {
       if (!p || !Number.isFinite(p.t) || !validJourneyDate(p.day) || p.day.length !== 10 ||
           !Number.isFinite(p.zone) || Math.abs(p.zone)>840 || Math.abs(p.t + p.zone*60000 - Date.parse(p.day)) >= 86400000) invalid()
       checkCoordinates(p)
-      return {lat:p.lat,lon:p.lon,day:p.day,t:p.t,zone:p.zone,estimated:!!p.estimated,flight:!!p.flight}
+      return {lat:p.lat,lon:p.lon,day:p.day,t:p.t,zone:p.zone,estimated:!!p.estimated,flight:!!p.flight,...(p.track ? {track:true} : {})}
     })
     const activities = raw.google.activities.map(a => {
       if (!Array.isArray(a) || ![a[0],a[1],a[2]].every(Number.isFinite) || a[1]<=a[0] || a[2]<0) invalid()

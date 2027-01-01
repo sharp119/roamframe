@@ -53,6 +53,24 @@ Your browser processes the Timeline file, music and video locally. With your con
 
 ---
 
+## Limits and recovery
+
+| Input or action | Behaviour |
+| --- | --- |
+| Photos | JPEG, HEIC/HEIF, PNG, WebP and AVIF metadata. The batch limit is 2,000 on touch or small screens and 10,000 elsewhere. Large batches trigger a warning. Actual capacity depends on the device and photo picker. |
+| iPhone | Choose originals with GPS. Wait for iCloud or use **Browse files**. If the picker returns nothing, add 10 at a time. Review shows six records per page on mobile and loads an image only on request. Stalled reads retry once. |
+| Duplicates | Local byte comparison for matching file sizes and headers. Only exact readable copies are skipped. Photos taken close together can share one visit. |
+| Timeline | 150 MiB file, 100 MiB combined decompressed ZIP data, 500 archive entries selected at most, 500,000 points per project. Select a year for a ZIP or a JSON larger than 20 MiB. A single record must fit in 16 MiB. |
+| GPS tracks | GPX, KML or simple comma-separated CSV with latitude, longitude and optional ISO timestamp. Up to 10 MiB and 100,000 points per track. Supply a day when timestamps are missing. |
+| Manual stops | Drag untimed stops within a day, or use Move earlier/later. Optional film paths estimate up to 50 road or train connections using bundled Natural Earth geometry. Gaps use direct lines. These are illustrations, unsuitable for navigation. |
+| Drafts | Optional single local 24-hour draft, removed on expiry while open or next visit. Includes hidden locations and excludes incomplete photos, image files and audio. Uncheck to delete. Download a project for long-term storage. |
+| Film | Output options include 720p at 30 fps and 4K at 30 fps when supported. Map detail depends on the source. Choose English, Hindi, Spanish or French for month and closing labels. Place names retain their original spelling. |
+| Export | Keep the tab visible. The app requests a screen wake lock when available. A stall of 90 seconds stops export. Retry at 720p or switch from Satellite to Midnight if a map fails. Encoded MP4 data is grouped into local blobs before final assembly. The complete file must still fit on the device. |
+| PDF | Up to 2,200 log rows. Split larger reports by date. |
+| Offline | On the built site choose **Save app for offline use**, then use your browser’s install or Add to Home Screen action. The static cache excludes API responses and satellite tiles. |
+
+Optional usage statistics include photo batch and missing metadata ranges, recovery outcomes, export quality and file types. Filenames, coordinates and media stay out of analytics.
+
 ## Camera motion
 
 Preview and export use the same camera. Films of 15 seconds or longer zoom in on the first point for 1.5 seconds before the route starts, then widen gently to frame nearby movement. The camera follows longer journeys when they begin. The final overview holds for two seconds within the chosen duration. The five-second overview keeps the whole route visible and holds for half a second. An excerpt of a longer film keeps the original camera movement.
@@ -65,8 +83,8 @@ The camera holds a steady view of local loops and follows the marker near the ed
 
 | Format | Resolution | Frame Rate | Default Length | Best For |
 | :--- | :--- | :--- | :--- | :--- |
-| **16:9 · Wide** | `1920 × 1080` | `30 fps` | `3 minutes` *(5–180s selectable)* | Desktop, TV, YouTube |
-| **9:16 · Vertical** | `1080 × 1920` | `60 fps` | `90 seconds` *(5–180s selectable)* | Reels, Shorts, Stories, Mobile |
+| **16:9 · Wide** | `1920 × 1080` | `30 fps` | `3 minutes` *(5–300s selectable)* | Desktop, TV, YouTube |
+| **9:16 · Vertical** | `1080 × 1920` | `60 fps` | `90 seconds` *(5–300s selectable)* | Reels, Shorts, Stories, Mobile |
 
 ---
 

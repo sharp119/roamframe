@@ -21,7 +21,7 @@ const metricsFields = {
   outcome: ['success', 'cancel', 'error'],
   stage: ['validation', 'worker', 'parse', 'maps', 'rendering', 'finalizing'],
   container: ['mp4', 'webm'],
-  seconds: [5, 15, 30, 60, 90, 180],
+  seconds: [5, 15, 30, 60, 90, 180, 'custom'],
   fps: [30, 60],
   music: [true, false],
   feature: ['trim', 'exclude', 'music', 'reopen', 'manual', 'photos', 'google'],

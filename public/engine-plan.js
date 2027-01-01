@@ -354,6 +354,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     const stayed = j && ti[j] - ti[j - 1] >= 1800 && before <= 4
     const isolated = before > 40 && after > 40 &&
       Math.hypot(xi[j - 1] - xi[j + 1], yi[j - 1] - yi[j + 1]) / scale < (before + after) * 0.8
+    if (stopSamples.get(ti[j])?.illustration) continue
     if (!j || j === ti.length - 1 || stayed || isolated || stopSamples.get(ti[j])?.stopId) stopIndices.push(searchSorted(tn, ti[j]))
   }
 

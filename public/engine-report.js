@@ -577,12 +577,11 @@ function renderDashboardPageCanvas(analytics, title) {
 }
 
 // Render Page 2+ (Chronological Month -> City Hub -> Sub-places Directory Log) for multi-page PDF reports
-function renderLogPagesCanvases(analytics, title) {
+function* renderLogPagesCanvases(analytics, title) {
   const rows = analytics.chronologicalLog
   if (!rows.length) return []
   const perPage = 22
-  const pages = []
-  const totalLogPages = Math.min(4, Math.ceil(rows.length / perPage))
+  const totalLogPages = Math.ceil(rows.length / perPage)
 
   for (let p = 0; p < totalLogPages; p++) {
     const slice = rows.slice(p * perPage, (p + 1) * perPage)
@@ -658,9 +657,8 @@ function renderLogPagesCanvases(analytics, title) {
     ctx.fillText(`Page ${p + 2} of ${totalLogPages + 1}`, W - M, H - 42)
     ctx.textAlign = 'left'
 
-    pages.push(canvas)
+    yield canvas
   }
-  return pages
 }
 
 async function canvasToJpegBytes(canvas, quality = 0.93) {
@@ -674,14 +672,19 @@ export async function generateAnalyticsPngBlob(analytics, title) {
 }
 
 export async function generateAnalyticsPdfBlob(analytics, title) {
-  const canvases = [renderDashboardPageCanvas(analytics, title), ...renderLogPagesCanvases(analytics, title)]
+  if (analytics.chronologicalLog.length > 2200) throw new Error('PDF supports 2,200 log rows per report. Choose a shorter date range to include every row.')
+  function* canvases() {
+    yield renderDashboardPageCanvas(analytics, title)
+    yield* renderLogPagesCanvases(analytics, title)
+  }
   const pages = []
-  for (const c of canvases) {
+  for (const c of canvases()) {
     pages.push({
       width: c.width,
       height: c.height,
       jpegBytes: await canvasToJpegBytes(c, 0.93)
     })
+    c.width = c.height = 1
   }
   const pdfBytes = buildPdfFromJpegs(pages)
   return new Blob([pdfBytes], { type: 'application/pdf' })

@@ -74,6 +74,7 @@
       <span>Share usage stats for 30 days? <button class="link" data-open="privacy">Details</button></span>
       <div><button id="allowStats">Allow</button><button id="skipStats">No thanks</button></div>
     </div>
+    <button class="link" id="offlineApp" hidden>Save app for offline use · ~30 MB</button>
     <div id="metricsLink" hidden><button class="link" data-open="privacy">Usage stats · Off</button></div>
   </div>
   <div class="wrap transport">
@@ -308,9 +309,16 @@
       <h2>Film studio</h2>
       <div class="fields">
         <label>Format<select id="format"><option value="wide">16:9 · Wide</option><option value="tall">9:16 · Vertical</option></select></label>
-        <label>Length<select id="duration"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="90">90 seconds</option><option value="180" selected>3 minutes</option></select></label>
+        <label>Length<select id="duration"><option value="5">5 seconds</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="90">90 seconds</option><option value="180" selected>3 minutes</option><option value="custom">Custom…</option></select></label>
       </div>
+      <label id="customLength" hidden>Seconds (5–300)<input type="number" min="5" max="300" step="1" id="seconds" value="45"></label>
       <label>Film title<input type="text" id="title" value="Travels" maxlength="12"></label>
+      <details><summary>Output options</summary>
+        <label>Quality<select id="quality"><option value="720">720p · 30 fps</option><option selected value="1080">1080p · Standard</option><option value="2160" id="ultra" disabled>4K · Checking device…</option></select></label>
+        <label>Film labels<select id="language"><option value="en">English</option><option value="hi">हिन्दी</option><option value="es">Español</option><option value="fr">Français</option></select></label>
+        <label id="routeOption" class="checkRow" hidden><input type="checkbox" id="followRoads"> Estimate road and rail paths</label>
+        <p class="note" id="routeStatus"></p>
+      </details>
       <p id="spec" class="note"></p>
 
       <details id="studioStopsDrawer">
@@ -343,6 +351,7 @@
       </details>
 
       <button class="primary" id="export">Export film <svg><use href="#arrow"/></svg></button>
+      <p id="exportEstimate"></p>
       <p class="note" id="codec"></p>
     </div>
   </div>
@@ -433,7 +442,7 @@
   </section>
   <p>Your photos, manual stops, Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
   <p>Photo previews stay in this tab. Optional local drafts expire 24 hours after the last edit. We remove expired drafts while open or on your next visit. Uncheck draft saving to delete the draft. Saved project files contain dates and locations, including hidden stops. They omit the original photos and music. Keep the files private.</p>
-  <p>Only Satellite uses external map tiles. With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in or cookies required.</p>
+  <p>Offline installation saves the app and bundled maps in browser storage. Clear site data to remove them. Only Satellite uses external map tiles. With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in or cookies required.</p>
   <p>Saved videos expire after 24 hours. This page removes expired files while open or when you next visit. Choose “Clear all” to remove them now. Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>
 
@@ -460,7 +469,7 @@
     <h2 id="heading"></h2>
     <p id="message" role="status"></p>
     <progress id="progress" max="1"></progress>
-    <div class="actions"><button id="cancel" class="outline">Cancel</button></div>
+    <div class="actions"><button id="safeRetry" class="primary" hidden>Retry at 720p</button><button id="cancel" class="outline">Cancel</button></div>
   </div>
 
   <div id="shareCard" hidden>

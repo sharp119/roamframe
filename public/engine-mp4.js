@@ -191,7 +191,7 @@ function buildVideoTrak({ width, height, fps, avcC, samples, chunkOffset }) {
   const stszDv = new DataView(stszBody.buffer)
   stszDv.setUint32(0, 0, false)
   stszDv.setUint32(4, sampleCount, false)
-  for (let i = 0; i < sampleCount; i++) stszDv.setUint32(8 + i * 4, samples[i].data.byteLength, false)
+  for (let i = 0; i < sampleCount; i++) stszDv.setUint32(8 + i * 4, samples[i].size ?? samples[i].data.byteLength, false)
   const stsz = fullBox('stsz', 0, 0, stszBody)
 
   const co64 = fullBox('co64', 0, 0, u32(1), u64(chunkOffset))
@@ -254,7 +254,7 @@ function buildAudioTrak({ sampleRate, channels, asc, samples, chunkOffset }) {
   return box('trak', tkhd, mdia)
 }
 
-export function muxMp4({ width, height, fps, avcC, videoSamples, audio = null }) {
+export function muxMp4({ width, height, fps, avcC, videoSamples, videoParts, audio = null }) {
   const ftyp = box('ftyp', encAscii('isom'), u32(0x200), encAscii('isomiso2avc1mp41'))
   const mvhdDuration = Math.round((videoSamples.length * 1000) / fps)
   const nextTrackId = audio ? 3 : 2
@@ -268,7 +268,7 @@ export function muxMp4({ width, height, fps, avcC, videoSamples, audio = null })
   )
 
   let videoBytes = 0
-  for (const s of videoSamples) videoBytes += s.data.byteLength
+  for (const s of videoSamples) videoBytes += s.size ?? s.data.byteLength
   let audioBytes = 0
   if (audio) for (const a of audio.samples) audioBytes += a.byteLength
 
@@ -296,15 +296,17 @@ export function muxMp4({ width, height, fps, avcC, videoSamples, audio = null })
     : concatBytes(u32(mdatPayloadBytes + 8), encAscii('mdat'))
 
   const blobParts = [ftyp, moov, mdatHeader]
-  for (const s of videoSamples) blobParts.push(s.data)
+  if (videoParts) blobParts.push(...videoParts)
+  else for (const s of videoSamples) blobParts.push(s.data)
   if (audio) for (const a of audio.samples) blobParts.push(a)
   return new Blob(blobParts, { type: 'video/mp4' })
 }
 
-async function selectH264Config(width, height, fps) {
+export async function selectH264Config(width, height, fps) {
   if (typeof VideoEncoder === 'undefined') return null
-  const bitrate = fps >= 60 ? 12_000_000 : 9_000_000
-  for (const codec of ['avc1.64002a', 'avc1.640028', 'avc1.4d002a', 'avc1.4d0028', 'avc1.42e028']) {
+  const shorter = Math.min(width,height)
+  const bitrate = shorter >= 2160 ? 32_000_000 : shorter <= 720 ? 4_000_000 : fps >= 60 ? 12_000_000 : 9_000_000
+  for (const codec of shorter >= 2160 ? ['avc1.640033','avc1.640034'] : ['avc1.64002a', 'avc1.640028', 'avc1.4d002a', 'avc1.4d0028', 'avc1.42e028']) {
     const cfg = {
       codec,
       width,
@@ -410,7 +412,7 @@ async function recordFallback({ renderer, prepareBatch, readyUntil, fps, startFr
   }
 
   const chunks = []
-  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 })
+  const rec = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: Math.min(renderer.W,renderer.H) === 720 ? 4_000_000 : 10_000_000 })
   rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
 
   return await new Promise((resolve, reject) => {
@@ -485,7 +487,8 @@ export async function exportClientMovie({
   audioBuffer = null,
   options,
   signal,
-  onStatus
+  onStatus,
+  onFallback
 }) {
   const [startFrame, stopFrame] = frameRange(renderer.totalFrames, fps, clipFrame)
   const count = stopFrame - startFrame
@@ -506,6 +509,8 @@ export async function exportClientMovie({
 
   // If WebCodecs VideoEncoder is unsupported (or audio was requested on a browser without AAC AudioEncoder), fall back cleanly
   if (!videoCfg || (audioBuffer && audioTrack === undefined)) {
+    if (Math.min(renderer.W,renderer.H) >= 2160) throw new Error('4K encoding is unavailable with these settings.')
+    onFallback?.()
     onStatus?.('rendering', 'Recording frames…', 0)
     return await recordFallback({
       renderer, prepareBatch, readyUntil, fps, startFrame, stopFrame, audioBuffer, options, signal,
@@ -519,6 +524,15 @@ export async function exportClientMovie({
     : Object.assign(document.createElement('canvas'), { width: renderer.W, height: renderer.H })
 
   const videoSamples = []
+  // Retain sample sizes for the MP4 index. Hand encoded bytes to Blob storage
+  // incrementally instead of holding every frame in the JavaScript heap.
+  const videoParts = []
+  let pending = [], pendingBytes = 0
+  function flushPart() {
+    if (pending.length) videoParts.push(new Blob(pending))
+    pending = []
+    pendingBytes = 0
+  }
   let avcC = null
   let encError = null
 
@@ -530,8 +544,11 @@ export async function exportClientMovie({
       }
       const data = new Uint8Array(chunk.byteLength)
       chunk.copyTo(data)
+      pending.push(data)
+      pendingBytes += data.byteLength
+      if (pendingBytes >= 4 * 1024 ** 2) flushPart()
       videoSamples.push({
-        data,
+        size:data.byteLength,
         key: chunk.type === 'key',
         timestamp: chunk.timestamp
       })
@@ -541,7 +558,7 @@ export async function exportClientMovie({
   encoder.configure(videoCfg)
 
   const keyInterval = fps * 2
-  const stepReport = Math.max(1, Math.floor(count / 25))
+  const stepReport = Math.max(1, Math.min(30, Math.floor(count / 25)))
 
   try {
     for (let j = 0; j < count; j++) {
@@ -578,12 +595,13 @@ export async function exportClientMovie({
   if (encError) throw encError
   if (!avcC || !videoSamples.length) throw new Error('Video encoder produced no output.')
 
+  flushPart()
   return muxMp4({
     width: renderer.W,
     height: renderer.H,
     fps,
     avcC,
-    videoSamples,
+    videoSamples, videoParts,
     audio: audioTrack
   })
 }

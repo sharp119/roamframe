@@ -15,7 +15,7 @@ for (const path of ['demo.json','assets/places.pack','assets/geography.pack','as
 const worker = JSON.stringify(read(workerFile).toString())
 app = app.replace("'" + workerFile + "'", () => "URL.createObjectURL(new Blob(["+worker+"],{type:'text/javascript'}))")
 const licenses = ['OFL.txt','Lora-OFL.txt','Space-OFL.txt','Sans-OFL.txt'].map(name=>read('assets/'+name).toString()).join('\n')
-const html = read('index.html').toString().replaceAll('icon.svg',uri('icon.svg','image/svg+xml'))
+const html = read('index.html').toString().replace('<link rel="manifest" href="app.webmanifest">','').replaceAll('icon.svg',uri('icon.svg','image/svg+xml'))
   .replace('<link rel="stylesheet" href="'+cssFile+'">',()=>'<style>'+css+'</style>')
   .replace('<script defer src="'+appFile+'"></script>','')
   .replace('</body>',()=>'<script>'+app.replaceAll('</script','<\\/script')+'</script></body>')

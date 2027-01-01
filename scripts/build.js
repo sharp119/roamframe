@@ -2,7 +2,7 @@
 // Produces a clean, source-map-free `dist/` folder deployable to any static host or CDN.
 
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { packAssets } from './pack-assets.js'
@@ -385,6 +385,7 @@ export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
   // 4. Rewrite & minify index.html
   const html = minifyHtml(
     readFileSync(join(PUBLIC, 'index.html'), 'utf8')
+      .replace('</head>', '<link rel="manifest" href="app.webmanifest"></head>')
       .replace('<!-- cloudflare -->', cloudflare ? '<meta name="roamframe-cloudflare" content="1">' : '')
       .replace('<link rel="stylesheet" href="stop-editor.css">', '')
       .replace('<link rel="stylesheet" href="photos.css">', '')
@@ -393,6 +394,12 @@ export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
   )
   writeFileSync(join(DIST, 'index.html'), html)
 
+  copyFileSync(join(ROOT,'scripts','app.webmanifest'),join(DIST,'app.webmanifest'))
+  const files = ['./',appFile,cssFile,workerFile,'app.webmanifest','icon.svg','demo.json',
+    ...readdirSync(join(DIST,'assets')).map(name=>'assets/'+name)]
+  const sw = readFileSync(join(ROOT,'scripts','sw.js'),'utf8')
+  const version = hashOf(html + sw + files.map(file=>hashOf(readFileSync(join(DIST,file==='./'?'index.html':file)))).join(''))
+  writeFileSync(join(DIST,'sw.js'), 'const files = '+JSON.stringify(files)+', version = '+JSON.stringify(version)+'\n'+sw)
   if (cloudflare) {
     for (const file of ['insights.html', 'insights.css', 'insights.js']) {
       copyFileSync(join(ROOT, 'dashboard', file), join(DIST, file))

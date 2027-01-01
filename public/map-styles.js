@@ -177,3 +177,100 @@ export async function createStyledAtlas(style) {
     paintTile: (ctx, z, x, y) => paintMap(ctx, style, cells, relief, contours, z, x, y)
   })
 }
+
+// Approximate paths for stop-based films only. Natural Earth shows major
+// connections, not street directions, stations or recorded travel.
+export function estimatePath(cells,a,b) {
+  const unit = 65535, world = unit * 32
+  const xy = p => [(p.lon/360+0.5)*world,(0.5-Math.asinh(Math.tan(p.lat*Math.PI/180))/(2*Math.PI))*world]
+  const [ax,ay] = xy(a), [bx,by] = xy(b)
+  const span = Math.hypot(bx-ax,by-ay)
+  if (!(span > 300 && span < unit*1.5) || Math.max(Math.abs(a.lat),Math.abs(b.lat)) > 85) return []
+  const margin = Math.max(600,span*0.35)
+  const left = Math.min(ax,bx)-margin, top = Math.min(ay,by)-margin
+  const right = Math.max(ax,bx)+margin, bottom = Math.max(ay,by)+margin
+  const nodes = new Map()
+  let start, end
+  function vertex(x,y) {
+    const key = Math.round(y/5)*world+Math.round(x/5)
+    if (nodes.has(key)) return nodes.get(key)
+    const v = {x,y,edges:[],cost:Infinity,from:Math.hypot(x-ax,y-ay),to:Math.hypot(x-bx,y-by)}
+    nodes.set(key,v)
+    if (!start || v.from < start.from) start = v
+    if (!end || v.to < end.to) end = v
+    return v
+  }
+  for (let row=Math.max(0,Math.floor(top/unit)); row<=Math.min(31,Math.floor(bottom/unit)); row++) {
+    for (let col=Math.max(0,Math.floor(left/unit)); col<=Math.min(31,Math.floor(right/unit)); col++) {
+      const cell = cells[16+row*32+col]
+      for (let i=0;i<cell.length;) {
+        const type = cell[i], until = i+6+2*cell[i+1]
+        if (b.mode === 'rail' ? type===7 : type===4 || type===6) {
+          let x=0,y=0,prev
+          for (let j=i+6;j<until;j+=2) {
+            x=(x+cell[j])&65535
+            y=(y+cell[j+1])&65535
+            const px=x+col*unit, py=y+row*unit
+            if (px<left || py<top || px>right || py>bottom) { prev=null; continue }
+            const v=vertex(px,py)
+            if (prev && v!==prev) { prev.edges.push(v); v.edges.push(prev) }
+            prev=v
+            if (nodes.size>50000) return []
+          }
+        }
+        i=until
+      }
+    }
+  }
+  if (!start || start===end || Math.max(start.from,end.to)>Math.min(800,span*0.25)) return []
+  // A nearest vertex may be on a disconnected spur. Allow a short
+  // approach to another nearby connection on the same transport layer.
+  const radius = Math.min(800,span*0.20)
+  const open = new Set()
+  for (const n of nodes.values()) if (n.from <= Math.min(radius,start.from+220)) {
+    n.cost = n.from * 2
+    open.add(n)
+  }
+  while (open.size) {
+    let cur
+    for (const n of open) if (!cur || n.cost+n.to < cur.cost+cur.to) cur=n
+    if (cur.to <= Math.min(radius,end.to+220)) { end=cur; break }
+    open.delete(cur)
+    for (const n of cur.edges) {
+      const cost=cur.cost+Math.hypot(n.x-cur.x,n.y-cur.y)
+      if (cost<n.cost && cost+n.to<2.5*span) {
+        n.cost=cost
+        n.prev=cur
+        open.add(n)
+      }
+    }
+  }
+  if (!end.prev || end.to>radius) return []
+  const path = []
+  for (let n=end;n;n=n.prev) path.push({
+    lat:Math.atan(Math.sinh((0.5-n.y/world)*2*Math.PI))*180/Math.PI,
+    lon:(n.x/world-0.5)*360
+  })
+  return path.reverse()
+}
+
+export async function routeConnections(samples) {
+  const cells = await loadPack('geography',1040)
+  const points = []
+  let matched=0, legs=0
+  for (const b of samples) {
+    const a = points.at(-1)
+    if (a?.stopId && b.stopId && (b.mode==='rail' || b.mode==='road')) {
+      legs++
+      const path = legs<=50 ? estimatePath(cells,a,b) : []
+      if (path.length) matched++
+      for (let i=0;i<path.length;i++) {
+        points.push({...path[i],day:a.day,zone:a.zone,mode:b.mode,illustration:true,
+          estimated:true,t:a.t+(b.t-a.t)*(i+1)/(path.length+1)})
+      }
+      if (legs%3===0) await new Promise(resolve=>setTimeout(resolve,0))
+    }
+    points.push(b)
+  }
+  return {points,matched,legs}
+}

@@ -66,7 +66,7 @@ function searchRight(arr, val) {
   return lo
 }
 
-export function createFilmRenderer({ route, frames, places, stops = [], portrait, fps, title, mode, atlas, style = 'satellite' }) {
+export function createFilmRenderer({ route, frames, places, stops = [], portrait, fps, title, mode, atlas, style = 'satellite', resolution = 1080, language = 'en' }) {
   const light = style === 'paper' || style === 'atlas'
   const foreground = light ? '#202c30' : '#fffef6'
   const haloColor = light ? '#fff9e9' : '#02101a'
@@ -75,6 +75,11 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
   const H = portrait ? 1920 : 1080
   const centerX = W * 0.5
   const centerY = H * (portrait ? 0.5 : 0.456)
+  const scale = resolution / 1080
+  const width = Math.round(W * scale), height = Math.round(H * scale)
+  const filmLabels = {en:'My year in motion',hi:'मेरे साल का सफ़र',es:'Mi año en movimiento',fr:'Mon année en mouvement'}
+  const months = language === 'en' ? MONTHS : MONTHS.map((_,m) =>
+    new Date(Date.UTC(2020,m,1)).toLocaleString(language,{month:'short',timeZone:'UTC'}))
   const upperTitle = title.toUpperCase()
   const totalFrames = frames.t.length
 
@@ -105,8 +110,12 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
   const frameMonths = new Uint8Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) {
     const d = formatOffsetDate(route.baseMs, route.offset, frames.tx[i])
+    if (language !== 'en') {
+      d.short = d.day + ' ' + months[d.month]
+      d.full = d.short + ' ' + d.year
+    }
     if (route.hasMonthOnly) {
-      d.short = MONTHS[d.month]
+      d.short = months[d.month]
       d.full = d.short + ' ' + d.year
     }
     dates[i] = d
@@ -144,6 +153,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
   function drawText(ctx, s, x, y, size, face = 0, alpha = 1, align = 0, col = foreground, halo = 0, spacing = 0) {
     if (alpha <= 0.004 || !s) return
+    if (/[^\x00-\x7F]/.test(s)) spacing = 0
     ctx.font = fontSpec(face, size)
     ctx.textBaseline = 'alphabetic'
     ctx.textAlign = 'left'
@@ -365,7 +375,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       }
       drawText(
         ctx,
-        MONTHS[q],
+        months[q],
         x + w * 0.5,
         y + (portrait ? 38 : 32),
         portrait ? 22 : 18,
@@ -401,7 +411,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     drawRose(ctx, margin + 26, top - 12, 27, col)
     const headSize = portrait ? 33 : 30
     drawText(ctx, upperTitle, margin + 72, top, headSize, 2, 1, 0, foreground, 0, 5)
-    const titleW = measureText(ctx, upperTitle, 2, headSize) + 5 * upperTitle.length
+    const titleW = measureText(ctx, upperTitle, 2, headSize) + (/[^\x00-\x7F]/.test(upperTitle) ? 0 : 5 * upperTitle.length)
     drawText(ctx, String(dates[i].year), margin + 94 + titleW, top, headSize, 2, 1, 0, col, 0, 3)
 
     // North indicator
@@ -436,7 +446,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       const sz = Math.min(baseSz, Math.floor(((portrait ? 920 : 990) * baseSz) / measured))
       drawText(ctx, s, margin - 2, by + shift, sz, 0, a * fade, 0, foreground, 1.6)
     }
-    drawText(ctx, 'My year in motion', margin - 2, by, portrait ? 87 : 74, 3, 1 - a)
+    drawText(ctx, filmLabels[language] || filmLabels.en, margin - 2, by, language === 'en' ? (portrait ? 87 : 74) : 57, 3, 1 - a)
 
     const dy = portrait ? 396 : H - 222
     drawText(ctx, dates[i].full, margin, dy, portrait ? 36 : 30, 1, a, 0, col, 0, 2)
@@ -510,11 +520,12 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
   function renderFrame(canvas, frameIndex, onAsyncTile) {
     const i = Math.max(0, Math.min(frames.pauseFrame ?? totalFrames - 1, frameIndex))
-    if (canvas.width !== W || canvas.height !== H) {
-      canvas.width = W
-      canvas.height = H
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
     }
     const ctx = canvas.getContext('2d', { alpha: false })
+    if (scale !== 1) ctx.setTransform(scale,0,0,scale,0,0)
     const sc = W / frames.width[i]
     const col = PAL[frameMonths[i]]
     const tipX = (frames.pathX[i] - frames.camX[i]) * sc + centerX
@@ -547,5 +558,5 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     return sharp
   }
 
-  return { W, H, totalFrames, renderFrame }
+  return { W:width, H:height, totalFrames, renderFrame }
 }

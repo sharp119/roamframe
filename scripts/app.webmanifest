@@ -1,0 +1,9 @@
+{
+  "name":"Roamframe Travel Films",
+  "short_name":"Roamframe",
+  "start_url":"./",
+  "display":"standalone",
+  "theme_color":"#101412",
+  "background_color":"#101412",
+  "icons":[{"src":"icon.svg","sizes":"any","type":"image/svg+xml"}]
+}

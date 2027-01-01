@@ -1,3 +1,4 @@
+import { createBuilder } from './builder.js'
 import { parseTimeline, buildRoute, trimEnds } from './route.js'
 import { createMetrics } from './metrics.js'
 import { createHero } from './hero.js'
@@ -42,7 +43,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 let hero, flightActive = !reduceMotion, travel = 0.64
 let isDemo = false
-const projectSource = () => isDemo ? 'demo' : 'import'
+const projectSource = () => isDemo ? 'demo' : currentAnalytics?.source || 'import'
 const hosted = Boolean(document.querySelector('meta[name="roamframe-cloudflare"]'))
 const metrics = createMetrics({
   location, navigator, hosted, page: document,
@@ -447,6 +448,7 @@ function errorBox(message) { status('Something went wrong', message, false) }
 
 function cancel() {
   if (worker) finishImport('cancel', 'worker')
+  builder.cancel()
   worker?.terminate(); worker = null
   aborter?.abort()
   $('status').close()
@@ -483,6 +485,8 @@ async function switchStep(step, initialFrame = null) {
   $('stepStudio').hidden = isCurate
   $('toStudio').hidden = !isCurate
   $('toCurate').hidden = isCurate
+  $('addSource').hidden = !isCurate
+  $('projectMenu').hidden = !isCurate || isDemo
 
   if (!isCurate && studioDirty && data) {
     await rebuildStudioFilm(initialFrame)
@@ -519,6 +523,7 @@ $('groupPlace').onclick = () => {
 $('placeSearch').oninput = () => renderTrees()
 
 $('resetSelection').onclick = () => {
+  builder.remember()
   for (const leaf of currentHierarchy?.leaves || []) excludedLeaves.delete(leaf.id)
   onSelectionChanged()
 }
@@ -533,6 +538,7 @@ function checkStateForLeafIds(leafIds) {
 
 function toggleLeafSet(leafIds, include) {
   if (!include) track('feature_use', { source: projectSource(), feature: 'exclude' })
+  builder.remember()
   for (const id of leafIds) {
     if (include) excludedLeaves.delete(id)
     else excludedLeaves.add(id)
@@ -558,6 +564,10 @@ function buildTreeDom(container, query = '', compact = false) {
     l.dayLabel.toLowerCase().includes(q) ||
     l.monthLabel.toLowerCase().includes(q)
 
+  if (!compact && treeMode === 'month' && currentHierarchy.leaves.every(l => l.estimated)) {
+    builder.renderStopList(container,currentHierarchy.leaves,matchLeaf)
+    return
+  }
   let renderedGroups = 0
 
   if (treeMode === 'month') {
@@ -679,9 +689,19 @@ function buildTreeDom(container, query = '', compact = false) {
           nameSpan.textContent = leaf.sub
           const metaSpan = document.createElement('span')
           metaSpan.className = 'vLeafMeta'
-          metaSpan.textContent = `${leaf.dayLabel.slice(0, 6)} · ${leaf.startHM}`
+          metaSpan.textContent = leaf.estimated ? leaf.dayLabel : `${leaf.dayLabel.slice(0, 6)} · ${leaf.startHM}`
           lbl.append(lCb, nameSpan, metaSpan)
-          leavesBox.append(lbl)
+          if (compact || isDemo) leavesBox.append(lbl)
+          else {
+            const wrapper = document.createElement('div')
+            wrapper.className = 'leafEdit'
+            const change = document.createElement('button')
+            change.textContent = 'Edit'
+            change.setAttribute('aria-label','Edit ' + leaf.sub + ' ' + leaf.dayLabel)
+            change.onclick = () => builder.openStop(leaf)
+            wrapper.append(lbl,change)
+            leavesBox.append(wrapper)
+          }
         }
 
         hRow.append(hCb, hBtn)
@@ -813,9 +833,19 @@ function buildTreeDom(container, query = '', compact = false) {
           nameSpan.textContent = leaf.dayLabel
           const metaSpan = document.createElement('span')
           metaSpan.className = 'vLeafMeta'
-          metaSpan.textContent = `${leaf.startHM}–${leaf.endHM}`
+          metaSpan.textContent = leaf.estimated ? '' : `${leaf.startHM}–${leaf.endHM}`
           lbl.append(lCb, nameSpan, metaSpan)
-          leavesBox.append(lbl)
+          if (compact || isDemo) leavesBox.append(lbl)
+          else {
+            const wrapper = document.createElement('div')
+            wrapper.className = 'leafEdit'
+            const change = document.createElement('button')
+            change.textContent = 'Edit'
+            change.setAttribute('aria-label','Edit ' + leaf.sub + ' ' + leaf.dayLabel)
+            change.onclick = () => builder.openStop(leaf)
+            wrapper.append(lbl,change)
+            leavesBox.append(wrapper)
+          }
         }
 
         sRow.append(sCb, sBtn)
@@ -850,13 +880,19 @@ function drawOverview(analytics) {
 }
 
 function renderDashboard(analytics) {
-  $('dashSpan').textContent = analytics.dateSpan
+  const canFilm = analytics.keptPointsCount >= 2 && analytics.keptPoints.some(p =>
+    p.lat !== analytics.keptPoints[0].lat || p.lon !== analytics.keptPoints[0].lon)
+  $('dashSpan').textContent = !canFilm
+    ? 'Add or select two different places to make a film.'
+    : analytics.dateSpan + (analytics.hasEstimates ? ' · Estimated connections between stops' : '')
+  $('modeLegend').textContent = analytics.hasEstimates ? 'Selected or unspecified' : 'Estimated from speed'
+  $('heatmapChart').closest('.dashCard').hidden = !analytics.activeDays
   $('mapLegend').textContent = analytics.excludedLeavesCount ? 'Route by month · Hollow markers are excluded from reports' : 'Route by month'
   $('curateSummary').textContent = analytics.excludedLeavesCount
     ? `${analytics.keptLeavesCount} included · ${analytics.excludedLeavesCount} hidden`
-    : `All ${analytics.totalLeavesCount} stops selected`
+    : analytics.totalLeavesCount === 1 ? '1 stop selected' : `All ${analytics.totalLeavesCount} stops selected`
   $('resetSelection').hidden = analytics.excludedLeavesCount === 0
-  $('toStudio').disabled = analytics.keptPointsCount < 2
+  $('toStudio').disabled = !canFilm
   $('downloadPng').disabled = $('downloadPdf').disabled = !analytics.keptPointsCount
   $('drawerCount').textContent = analytics.excludedLeavesCount
     ? `${analytics.keptLeavesCount}/${analytics.totalLeavesCount} included`
@@ -869,13 +905,19 @@ function renderDashboard(analytics) {
   const kpiBox = $('kpiGrid')
   kpiBox.replaceChildren()
   const kpis = [
-    ['Total distance', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
-    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, analytics.longestStreak > 1 ? `${analytics.longestStreak} days in a row` : `${analytics.keptPointsCount.toLocaleString()} GPS points`],
+    [analytics.hasEstimates ? 'Estimated distance' : 'Total distance', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
+    ['Recorded days', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, analytics.longestStreak > 1 ? `${analytics.longestStreak} days in a row` : `${analytics.keptPointsCount.toLocaleString()} ${analytics.hasEstimates ? 'locations' : 'GPS points'}`],
     ['Regions', analytics.hubCount.toLocaleString(), `${analytics.subPlaceCount} local areas`],
     ['Farthest stop', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'One region'],
     ['Peak month', analytics.peakMonth ? analytics.peakMonth.short + ' ' + analytics.peakMonth.ym.slice(0, 4) : '—', analytics.peakMonth ? `${Math.round(analytics.peakMonth.km).toLocaleString()} km · ${analytics.peakMonth.daysCount}d` : '—'],
     ['Biggest day', analytics.peakDay ? `${Math.round(analytics.peakDay.km).toLocaleString()} km` : '—', analytics.peakDay ? `${analytics.peakDay.dayLabel} (${analytics.peakDay.place})` : '—']
   ]
+  if (analytics.hasEstimates) {
+    const n = analytics.keptLeavesCount
+    kpis[1] = ['Stops',String(n),analytics.activeDays ? analytics.activeDays + ' dated ' + (analytics.activeDays === 1 ? 'day' : 'days') : 'Month only']
+    kpis[2][2] = analytics.subPlaceCount + (analytics.subPlaceCount === 1 ? ' local area' : ' local areas')
+    if (analytics.hasMonthOnly && analytics.peakMonth) kpis[4][2] = Math.round(analytics.peakMonth.km).toLocaleString() + ' km'
+  }
   for (const [lbl, val, sub] of kpis) {
     const card = document.createElement('div')
     card.className = 'kpiCard'
@@ -936,6 +978,7 @@ function renderDashboard(analytics) {
   $('heatmapChart').replaceChildren(svg)
 
   // 5. Top Regions & Sub-places
+  $('regionLegend').textContent = analytics.hasEstimates ? 'By stop count' : 'By recorded days'
   const hubsBox = $('topHubsChart')
   hubsBox.replaceChildren()
   if (!analytics.topHubs.length) {
@@ -947,7 +990,7 @@ function renderDashboard(analytics) {
       const top = document.createElement('div')
       top.className = 'hubRowTop'
       const st = document.createElement('strong'); st.textContent = h.hub
-      const sp = document.createElement('span'); sp.textContent = `${h.daysCount}d · ${h.subCount} ${h.subCount === 1 ? 'area' : 'sub-places'}`
+      const sp = document.createElement('span'); sp.textContent = analytics.hasEstimates ? h.stopsCount + (h.stopsCount === 1 ? ' stop' : ' stops') : `${h.daysCount}d · ${h.subCount} ${h.subCount === 1 ? 'area' : 'sub-places'}`
       top.append(st, sp)
 
       const subs = document.createElement('div')
@@ -957,7 +1000,7 @@ function renderDashboard(analytics) {
       const meter = document.createElement('div')
       meter.className = 'hubMeter'
       const fill = document.createElement('div')
-      fill.style.width = `${Math.max(4, (h.daysCount / analytics.maxHubDays) * 100)}%`
+      fill.style.width = `${Math.max(4, (analytics.hasEstimates ? h.stopsCount / analytics.maxHubStops : h.daysCount / analytics.maxHubDays) * 100)}%`
       fill.style.background = MONTH_PALETTE[idx % 12]
       meter.append(fill)
 
@@ -971,11 +1014,12 @@ function renderDashboard(analytics) {
   rhythmBox.replaceChildren()
   const modeBars = document.createElement('div')
   modeBars.className = 'modeBars'
-  const mSum = Math.max(0.01, analytics.modes.localKm + analytics.modes.roadRailKm + analytics.modes.airKm)
+  const mSum = Math.max(0.01, analytics.modes.localKm + analytics.modes.roadRailKm + analytics.modes.airKm + analytics.modes.unknownKm)
   for (const [label, val, col] of [
-    ['Local & Urban (<28 km/h)', analytics.modes.localKm, '#8ff3db'],
-    ['Road & Rail (28–230 km/h)', analytics.modes.roadRailKm, '#5bd2ff'],
-    ['Flights & High-Speed', analytics.modes.airKm, '#ff629f']
+    [analytics.hasEstimates ? 'Local & walking' : 'Local & Urban (<28 km/h)', analytics.modes.localKm, '#8ff3db'],
+    [analytics.hasEstimates ? 'Road, rail & boat' : 'Road & Rail (28–230 km/h)', analytics.modes.roadRailKm, '#5bd2ff'],
+    ['Flights & High-Speed', analytics.modes.airKm, '#ff629f'],
+    ...(analytics.modes.unknownKm ? [['Unspecified', analytics.modes.unknownKm, '#b9c5cc']] : [])
   ]) {
     const item = document.createElement('div')
     item.className = 'modeItem'
@@ -1010,10 +1054,12 @@ function renderDashboard(analytics) {
   hrTicks.className = 'hourTicks'
   hrTicks.innerHTML = '<span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span>'
   hrWrap.append(hrHist, hrTicks)
-  rhythmBox.append(modeBars, hrWrap)
+  rhythmBox.append(modeBars)
+  if (analytics.hasHourlyData) rhythmBox.append(hrWrap)
 }
 
 function onSelectionChanged() {
+  builder.syncTools()
   if (!currentHierarchy) return
   currentAnalytics = computeTravelAnalytics(windowSamples, currentHierarchy, excludedLeaves)
   renderTrees()
@@ -1071,6 +1117,7 @@ function snapshotCurrentSession() {
     data,
     isDemo,
     satelliteAtlas, mapStyle,
+    sourceFilter: $('sourceFilter').value,
     activeStep,
     treeMode,
     excluded: [...excludedLeaves],
@@ -1093,6 +1140,7 @@ function leaveEditorToHome(pushHistory = true) {
   snapshotCurrentSession()
   previewVersion++
   filmPlan = atlas = null
+  builder.clear()
   pause(false); resetAudio(); previewReady = false
   clearTimeout(titleTimer)
   data = renderer = engineRoute = engineFrames = currentHierarchy = currentAnalytics = null
@@ -1143,11 +1191,34 @@ $('clearCache').onclick = async () => {
   }
 }
 
-for (const b of all('.import')) b.onclick = () => { b.closest('dialog')?.close(); $('file').click() }
-$('file').onchange = () => {
-  const file = $('file').files[0]; $('file').value = ''
-  if (file) openFile(file)
+function countFeature(event) {
+  track('feature_use', { source: event === 'google' ? 'import' : event, feature: event })
 }
+
+const builder = createBuilder({
+  current: () => ({
+    project:data?.project, points:data?.project ? data.points : [],
+    excluded:new Set(data?.project ? excludedLeaves : []),
+    prefs:{title:$('title').value,format:$('format').value,duration:$('duration').value,trim:$('trim').checked}
+  }),
+  apply:async (input,excluded,prefs) => {
+    const changing = !!data?.project
+    // Keep the original latest-year selection and duration for a fresh Timeline.
+    if (!changing && input.project.google && !prefs) return loadProject(input, false)
+    const range = changing && input.project === data.project
+    const restore = {
+      ...(!changing ? {format:'wide',duration:'30',title:'Travels'} : settings()),
+      trim:changing && $('trim').checked, ...prefs,
+      period:range ? $('period').value : 'all', month:range ? $('month').value : '',
+      from:range ? $('from').value : '', to:range ? $('to').value : '',
+      excluded, treeMode:changing ? treeMode : 'month', editing:changing
+    }
+    await loadProject(input,false,restore)
+  },
+  loadPlaces:loadGazetteer, readTimeline:openFile, statusBox:status, fail:errorBox,
+  count:countFeature, refresh:()=>refreshDateWindow(), setIncluded:toggleLeafSet
+})
+
 for (const b of all('.demo')) b.onclick = async () => {
   b.closest('dialog')?.close()
   try {
@@ -1169,7 +1240,7 @@ window.ondragover = e => {
 window.ondragleave = e => { if (!e.relatedTarget) $('drop').hidden = true }
 window.ondrop = e => {
   e.preventDefault(); $('drop').hidden = true
-  if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) openFile(e.dataTransfer.files[0])
+  if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) builder.drop([...e.dataTransfer.files])
 }
 
 function finishImport(outcome, stage, points) {
@@ -1198,7 +1269,7 @@ function openFile(file) {
       try {
         await loadGazetteer()
         $('status').close()
-        await loadProject(e.data, false)
+        await builder.google(e.data)
       } catch (err) {
         errorBox(err.message || 'Could not open this journey.')
       }
@@ -1212,23 +1283,40 @@ function openFile(file) {
 
 async function loadProject(input, demo, restore = null) {
   await ready
-  document.querySelector('dialog[open]')?.close()
-  if (restore) {
+  if (!demo) await loadGazetteer()
+  if (!restore?.editing) document.querySelector('dialog[open]')?.close()
+  if (restore?.mapStyle) {
+    // Only resume an in-memory session with its original map permission.
     satelliteAtlas = restore.satelliteAtlas
     mapStyle = restore.mapStyle
   } else if (demo) {
     mapStyle = 'satellite'
-  } else {
+  } else if (!restore?.editing && input.project.google && !input.project.stops.length && !offline) {
     const choice = await askSatellite(true)
     if (!choice) return
     satelliteAtlas = choice === 'yes' ? createTileAtlas() : null
     mapStyle = satelliteAtlas ? 'satellite' : 'midnight'
+  } else {
+    // A new stop can reveal a new area. Never reuse tile consent after edits.
+    satelliteAtlas = null
+    if (!restore?.editing || mapStyle === 'satellite') mapStyle = 'midnight'
+  }
+  if (!restore?.editing) {
+    resetAudio()
+    expandedNodes = new Set()
+    savedSession = null
+    $('resume').hidden = true
   }
   previewVersion++
-  atlas = filmPlan = null
-  metrics.resetStyle()
+  atlas = filmPlan = renderer = null
+  previewReady = false
+  if (!restore?.editing) metrics.resetStyle()
   selectMapStyle(mapStyle)
-  pause(false); resetAudio(); data = input; isDemo = demo
+  pause(false)
+  clearTimeout(titleTimer)
+  data = input
+  isDemo = demo
+  $('sourceFilter').value = 'all'
   const india = !demo && data.points.filter(p => p.lat > 6 && p.lat < 38 && p.lon > 68 && p.lon < 98).length > data.points.length * 0.9
   const months = [...new Set(data.points.map(p => p.day.slice(0, 7)))].sort().reverse()
   const years = [...new Set(months.map(m => m.slice(0, 4)))]
@@ -1238,11 +1326,12 @@ async function loadProject(input, demo, restore = null) {
 
   if (restore) {
     $('period').value = restore.period
-    $('month').value = restore.month
-    $('from').value = restore.from
-    $('to').value = restore.to
+    if (restore.month) $('month').value = restore.month
+    $('from').value = restore.from || (days[1] ? days[0] : '')
+    $('to').value = restore.to || days[1]
     $('format').value = restore.format
     $('duration').value = restore.duration
+    if (!$('duration').value) $('duration').value = '30'
     $('title').value = restore.title
     $('trim').checked = restore.trim
     excludedLeaves = new Set(restore.excluded || [])
@@ -1262,12 +1351,14 @@ async function loadProject(input, demo, restore = null) {
   $('placeSearch').value = ''
 
   $('editor').hidden = false; $('strip').hidden = $('landing').hidden = true
-  $('source').textContent = demo ? 'The Alps' : 'Your Timeline'
+  $('source').textContent = demo ? 'The Alps' : 'My journey'
+  builder.syncTools()
+  if (restore?.sourceFilter) $('sourceFilter').value = restore.sourceFilter
   if (location.hash !== '#editor') history.pushState({ editor: true }, '', '#editor')
 
   await refreshDateWindow(restore?.position ?? null, restore?.activeStep || 'curate')
-  if (currentAnalytics) track('studio_ready', { source: projectSource() })
-  window.scrollTo(0, 0)
+  if (currentAnalytics?.source) track('studio_ready', { source: projectSource() })
+  if (!restore?.editing) window.scrollTo(0, 0)
 }
 
 // A completed render only counts once the canvas is actually on screen.
@@ -1308,7 +1399,7 @@ function renderFilmStats(kmVal, estimated, daysCount, pointsCount) {
   const items = [
     ['Distance', (estimated ? '≈ ' : '') + kmVal.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' km'],
     ['Recorded days', daysCount.toLocaleString() + (daysCount === 1 ? ' day' : ' days')],
-    ['GPS points', pointsCount.toLocaleString()]
+    [currentAnalytics?.hasEstimates ? 'Locations' : 'GPS points', pointsCount.toLocaleString()]
   ]
   for (const [label, val] of items) {
     const tile = document.createElement('div')
@@ -1332,12 +1423,17 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
   try {
     const from = $('from').value, to = $('to').value
     if (period === 'custom' && (!from || !to || from > to)) throw new Error('Choose a valid start and end date.')
-    let samples = data.points.filter(({ day }) =>
-      period === 'all' || (period === 'custom' ? day >= from && day <= to : day.startsWith(period === 'month' ? $('month').value : period))
-    )
+    const sourceKey = $('sourceFilter').value || 'all'
+    let samples = data.points.filter(({day,source,monthOnly}) => {
+      if (sourceKey !== 'all' && sourceKey !== (source || 'google')) return false
+      if (period === 'custom' && monthOnly) return day.slice(0,7) >= from.slice(0,7) && day.slice(0,7) <= to.slice(0,7)
+      return period === 'all' || (period === 'custom' ? day >= from && day <= to : day.startsWith(period === 'month' ? $('month').value : period))
+    })
     const observed = samples.filter(p => !p.estimated)
-    if (observed.length >= 2) samples = observed
-    if (samples.length < 2) throw new Error('Too few locations in the selected dates.')
+    if (observed.length >= 2) samples = samples.filter(p => !p.estimated || p.stopId)
+    if (!samples.length) throw new Error(data.project?.photos.length && !data.points.length
+      ? 'Review your photos to fill in missing dates or locations.'
+      : 'No stops here yet. Add a stop or change the filters.')
 
     windowSamples = samples
     const gaz = await loadGazetteer()
@@ -1602,7 +1698,7 @@ $('trim').addEventListener('change', () => {
 })
 for (const id of ['trim', 'duration']) $(id).onchange = () => rebuildStudioFilm()
 $('format').onchange = () => {
-  if (!isDemo) $('duration').value = $('format').value === 'tall' ? '90' : '180'
+  if (!isDemo && !data?.project?.stops.length) $('duration').value = $('format').value === 'tall' ? '90' : '180'
   rebuildStudioFilm()
 }
 $('title').oninput = () => {
@@ -1764,12 +1860,12 @@ async function exportFilm(clip) {
     outcome = 'success'
     attempt.bytes = blob.size
     attempt.container = ext
-    if (!clip && attempt.source === 'import') {
+    if (!clip && attempt.source !== 'demo') {
       const movie = $('movie')
       movie.oncanplay = () => {
         movie.oncanplay = null
         if (movie.videoWidth && movie.videoHeight && Math.abs(movie.duration - opt.duration) <= 1) {
-          track('first_film_ready', { source: 'import', format: opt.format })
+          track('first_film_ready', { source: attempt.source, format: opt.format })
         }
       }
     }

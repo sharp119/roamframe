@@ -2,7 +2,7 @@
   <img src="docs/logo.svg" width="84" height="84" alt="Roamframe compass mark">
   <h1>Roamframe</h1>
   <p><a href="https://roamframe.pages.dev/">Open Roamframe</a></p>
-  <p><strong>Turn your Google Maps Timeline into a cinematic 1080p travel film — 100% in your browser.</strong></p>
+  <p><strong>Turn your photos, manual stops or Google Maps Timeline into a 1080p travel film — 100% in your browser.</strong></p>
   <p>
     <a href="#quick-start"><img src="https://img.shields.io/badge/compute-100%25_on--device-0b252e?style=flat-square&labelColor=061318&color=8ff3db" alt="100% on-device compute"></a>
     <a href="#export-formats"><img src="https://img.shields.io/badge/video-1080p_H.264_%2B_AAC_MP4-0b252e?style=flat-square&labelColor=061318&color=5bd2ff" alt="1080p H.264 + AAC MP4"></a>
@@ -21,7 +21,15 @@
 
 ## Overview
 
-**Roamframe** transforms a Google Maps Timeline export (`.json` or `.zip`) into an animated travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
+**Create your timeline** lets you combine three sources in one editable trip.
+
+- **Google Timeline** accepts a JSON or ZIP export.
+- **Photos** reads embedded dates and GPS locally. Review missing details and edit multiple photos together. Nearby photos taken on the same day are grouped into visits.
+- **Build manually** lets you search cities or drop pins, choose dates or months and set transport. Connections between stops are estimates.
+
+Use **+ Add** to combine sources. Select two different places to open Film studio. Save a private `.roamframe` project from the journey menu to resume later. It includes dates, locations and hidden stops. Original photos, incomplete entries and music stay out of the file.
+
+**Roamframe** turns the selected stops into an animated travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
 
 **Map styles** — In Film studio, choose a thumbnail under the timeline to compare the same frame across Satellite, Midnight, Paper, Terrain, Atlas and Trails. The style carries through to clips, full films and posters. For an imported trip, choose **Use Midnight** to start without requesting satellite tiles. The illustrated maps show regional geography and major roads, with less detail at neighbourhood scale. Trails draws the route and stops without a basemap.
 
@@ -116,7 +124,7 @@ npx wrangler@4 d1 execute DB --local --command "SELECT * FROM export_results ORD
 - **Page views** count loads, including reloads. Common bots and browsers sending DNT or GPC are skipped. The public total counts page views, never unique people.
 - **Product stats** require permission. Visitors can decline or change their choice in Privacy. The browser stores the preference and, only after opt-in, a random ID for 30 days. Blocking storage limits this to the current page. Cloudflare handles connections and supplies a country code. The [allowlist](public/metrics.js) limits device, browser, OS, encoding, referral, timing, size and feature fields. The analytics tables omit IPs, raw user agents, URLs, filenames, routes and media.
 - **Visit summaries** contain hashed random browser and visit IDs, the UTC day, foreground seconds and furthest import step. A page load or a tracked event after 30 minutes of inactivity starts a visit. Earlier rows outside the last 30 UTC days are pruned on new visit writes. Daily event totals are kept separately without identifiers. Counts are best effort.
-- **Reporting** estimates unique browsers, returning browsers seen on an earlier UTC day, and the percentage of opted-in browsers that completed a full film from an import. The import funnel shows furthest progress, including visits that may still be active. A successful style view requires a visible rendered canvas. Switching back counts again. Changing a title or redrawing the same style does not. Failed or cancelled exports stay separate from clips and full films. A save click measures intent only.
+- **Reporting** estimates unique browsers, returning browsers seen on an earlier UTC day, and the percentage of opted-in browsers that completed a full film from a personal journey. The journey funnel shows furthest progress, including visits that may still be active. A successful style view requires a visible rendered canvas. Switching back counts again. Changing a title or redrawing the same style does not. Failed or cancelled exports stay separate from clips and full films. A save click measures intent only.
 - **Email** requires explicit signup. The separate table holds the email, consent time and a hash of the removal token. Save the original removal link. A duplicate signup leaves it unchanged. No emails are sent. Verify ownership before sending any updates.
 
 ### Private insights

@@ -2,6 +2,7 @@
 // and zero-dependency multi-page ISO PDF-1.4 Travel Analytics Report generator.
 
 import { project, WORLD } from './engine-plan.js'
+import { isSparsePoint } from './engine-analytics.js'
 
 export const MONTH_PALETTE = [
   '#ffb236', '#f75f9a', '#39e7fc', '#aaff65',
@@ -40,18 +41,18 @@ export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 
 
   const pts = analytics.keptPoints
   const ex = analytics.excludedLeaves || []
-  if (pts.length < 2 && !ex.length) {
+  if (!pts.length && !ex.length) {
     ctx.fillStyle = '#8aa2a6'
     ctx.font = `400 ${13 * ratio}px Mono, monospace`
     ctx.textAlign = 'center'
-    ctx.fillText('Tick at least two stops in the timeline to preview the route', W * 0.5, H * 0.5)
+    ctx.fillText('No stops selected', W * 0.5, H * 0.5)
     return
   }
 
   // Project kept points and excluded centroids to Web Mercator for aspect-true framing
   const projKept = pts.map(p => {
     const [x, y] = project(p.lat, p.lon)
-    return { x, y, m: Number(p.day.slice(5, 7)) - 1, gap: !!p.afterTrim }
+    return { x, y, m: Number(p.day.slice(5, 7)) - 1, gap: !!p.afterTrim, sparse: isSparsePoint(p), name: p.name }
   })
   const projEx = ex.map(l => {
     const [x, y] = project(l.lat, l.lon)
@@ -108,22 +109,29 @@ export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 
   if (projKept.length >= 2) {
     ctx.lineCap = 'round'
     ctx.lineJoin = 'round'
+    const dashes = [5 * ratio, 6 * ratio]
     const stride = Math.max(1, Math.floor(projKept.length / 3500))
     let i = 0
     while (i < projKept.length - 1) {
       const m = projKept[i].m
+      const estimated = projKept[i].sparse || projKept[i + 1].sparse
       const col = MONTH_PALETTE[m] || '#8ff3db'
+      if (analytics.hasEstimates) ctx.setLineDash(estimated ? dashes : [])
       ctx.beginPath()
       const [x0, y0] = toScreen(projKept[i].x, projKept[i].y)
       ctx.moveTo(x0, y0)
       let j = i + 1
       while (j < projKept.length) {
-        const next = projKept[j]
-        const [sx, sy] = toScreen(next.x, next.y)
-        if (next.gap) ctx.moveTo(sx, sy)
-        else ctx.lineTo(sx, sy)
-        if (next.m !== m) break
-        j = Math.min(projKept.length - 1, j + stride) === j ? j + 1 : Math.min(projKept.length - 1, j + stride)
+        const p = projKept[j]
+        const next = projKept[j + 1]
+        const boundary = !next || p.m !== m || (p.sparse || next.sparse) !== estimated
+        if (p.gap || boundary || next.gap || (j - i) % stride === 0) {
+          const [sx, sy] = toScreen(p.x, p.y)
+          if (p.gap) ctx.moveTo(sx, sy)
+          else ctx.lineTo(sx, sy)
+        }
+        if (boundary) break
+        j++
       }
       ctx.strokeStyle = col + '38'
       ctx.lineWidth = 6.5 * ratio
@@ -133,30 +141,49 @@ export function drawAnalyticsMap(canvas, analytics, widthCss = 720, heightCss = 
       ctx.stroke()
       i = j
     }
+    if (analytics.hasEstimates) ctx.setLineDash([])
   }
 
-  // Label top hubs cleanly without overlap
+  // Label supplied stop names and top hubs without overlap.
+  const labels = []
+  for (const p of projKept) {
+    if (p.sparse && p.name) labels.push(p)
+    if (labels.length >= 64) break
+  }
+  for (const h of analytics.topHubs.slice(0, 7)) {
+    const [x, y] = project(h.lat, h.lon)
+    labels.push({ x, y, name: h.hub, hub: true })
+  }
+  if (analytics.hasEstimates || projKept.length === 1) {
+    for (const p of projKept) {
+      if (!p.sparse && projKept.length > 1) continue
+      const [sx, sy] = toScreen(p.x, p.y)
+      ctx.fillStyle = MONTH_PALETTE[p.m] || '#8ff3db'
+      ctx.beginPath(); ctx.arc(sx, sy, 3.2 * ratio, 0, Math.PI * 2); ctx.fill()
+    }
+  }
   const placed = []
   ctx.font = `700 ${11.5 * ratio}px Sans, sans-serif`
   ctx.textAlign = 'center'
-  for (const h of analytics.topHubs.slice(0, 7)) {
-    const [px, py] = project(h.lat, h.lon)
-    const [sx, sy] = toScreen(px, py)
-    ctx.fillStyle = '#05131b'
-    ctx.beginPath(); ctx.arc(sx, sy, 5 * ratio, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#fffef6'
-    ctx.beginPath(); ctx.arc(sx, sy, 3.2 * ratio, 0, Math.PI * 2); ctx.fill()
+  for (const { x, y, name, hub } of labels) {
+    const [sx, sy] = toScreen(x, y)
+    if (hub && (!analytics.hasEstimates || analytics.hasHourlyData)) {
+      ctx.fillStyle = '#05131b'
+      ctx.beginPath(); ctx.arc(sx, sy, 5 * ratio, 0, Math.PI * 2); ctx.fill()
+      ctx.fillStyle = '#fffef6'
+      ctx.beginPath(); ctx.arc(sx, sy, 3.2 * ratio, 0, Math.PI * 2); ctx.fill()
+    }
 
-    const tw = ctx.measureText(h.hub).width
+    const tw = ctx.measureText(name).width
     const ly = sy - 10 * ratio
     if (sx - tw * 0.5 < 10 || sx + tw * 0.5 > W - 10 || ly < 16 * ratio) continue
     if (placed.some(([ux, uy, uw]) => Math.abs(sx - ux) < (tw + uw) * 0.5 + 10 * ratio && Math.abs(ly - uy) < 16 * ratio)) continue
     placed.push([sx, ly, tw])
     ctx.strokeStyle = 'rgba(3,10,15,0.9)'
     ctx.lineWidth = 3.5 * ratio
-    ctx.strokeText(h.hub, sx, ly)
+    ctx.strokeText(name, sx, ly)
     ctx.fillStyle = '#fffef6'
-    ctx.fillText(h.hub, sx, ly)
+    ctx.fillText(name, sx, ly)
   }
 }
 
@@ -280,6 +307,8 @@ function renderDashboardPageCanvas(analytics, title) {
   ctx.fillRect(0, 0, W, H)
 
   const M = 72
+  const approx = analytics.hasEstimates ? '≈ ' : ''
+  const hasHourlyData = analytics.hasHourlyData ?? analytics.hourlyKm.some(km => km > 0)
   // Header
   drawCompassMark(ctx, M + 22, 86, 22)
   ctx.fillStyle = '#8ff3db'
@@ -318,12 +347,12 @@ function renderDashboardPageCanvas(analytics, title) {
 
   // Section 2: 6 KPI Bento Cards (2 rows x 3 cols, y = 664 .. 950)
   const kpis = [
-    ['TOTAL DISTANCE', `${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
-    ['RECORDED DAYS', `${analytics.activeDays} days`, `Longest streak: ${analytics.longestStreak} ${analytics.longestStreak === 1 ? 'day' : 'days'}`],
-    ['PLACES VISITED', `${analytics.hubCount} regions · ${analytics.subPlaceCount} areas`, `${analytics.keptPointsCount.toLocaleString()} GPS observations`],
-    ['FARTHEST REACHED', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'Single region'],
-    ['PEAK MONTH', analytics.peakMonth ? analytics.peakMonth.label : '—', analytics.peakMonth ? `${Math.round(analytics.peakMonth.km).toLocaleString()} km across ${analytics.peakMonth.daysCount} days` : '—'],
-    ['BIGGEST TRAVEL DAY', analytics.peakDay ? `${Math.round(analytics.peakDay.km).toLocaleString()} km` : '—', analytics.peakDay ? `${analytics.peakDay.dayLabel} (${analytics.peakDay.place})` : '—']
+    ['TOTAL DISTANCE', `${approx}${analytics.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km`, analytics.hasEstimates ? 'Includes straight-line stop estimates' : `${(analytics.earthLaps * 100).toFixed(1)}% of Earth's equator`],
+    [analytics.hasEstimates ? 'DAYS WITH DATED STOPS' : 'RECORDED DAYS', `${analytics.activeDays} ${analytics.activeDays === 1 ? 'day' : 'days'}`, analytics.hasMonthOnly ? 'Some stops have month precision' : `Longest streak: ${analytics.longestStreak} ${analytics.longestStreak === 1 ? 'day' : 'days'}`],
+    ['PLACES VISITED', `${analytics.hubCount} regions · ${analytics.subPlaceCount} areas`, analytics.hasEstimates ? `${analytics.keptLeavesCount.toLocaleString()} curated stops` : `${analytics.keptPointsCount.toLocaleString()} GPS observations`],
+    ['FARTHEST REACHED', analytics.farthest ? analytics.farthest.sub : '—', analytics.farthest && analytics.homeBase ? `${approx}${Math.round(analytics.farthest.km).toLocaleString()} km from ${analytics.homeBase.hub}` : 'Single region'],
+    ['PEAK MONTH', analytics.peakMonth ? analytics.peakMonth.label : '—', analytics.peakMonth ? `${approx}${Math.round(analytics.peakMonth.km).toLocaleString()} km${analytics.hasEstimates ? '' : ` across ${analytics.peakMonth.daysCount} days`}` : '—'],
+    [analytics.hasEstimates ? 'PEAK ARRIVAL DATE' : 'BIGGEST TRAVEL DAY', analytics.peakDay ? `${approx}${Math.round(analytics.peakDay.km).toLocaleString()} km` : '—', analytics.peakDay ? `${analytics.peakDay.dayLabel} (${analytics.peakDay.place})` : '—']
   ]
 
   const gap = 20
@@ -363,7 +392,7 @@ function renderDashboardPageCanvas(analytics, title) {
   ctx.fillText('Monthly Distance Profile', M + 28, chartY + 40)
   ctx.fillStyle = '#9ab0b4'
   ctx.font = '400 15px Mono, monospace'
-  ctx.fillText('Kilometres travelled per calendar month', M + 305, chartY + 40)
+  ctx.fillText(analytics.hasEstimates ? 'Estimated kilometres by arrival month' : 'Kilometres travelled per calendar month', M + 305, chartY + 40)
 
   const months = analytics.monthly.slice(-16) // Up to 16 bars cleanly
   const maxMonthKm = Math.max(1, ...months.map(m => m.km))
@@ -401,7 +430,12 @@ function renderDashboardPageCanvas(analytics, title) {
 
   ctx.fillStyle = '#fafaf4'
   ctx.font = '700 22px Sans, sans-serif'
-  ctx.fillText(`${analytics.anchorYear} Daily Movement Heatmap`, M + 28, heatY + 40)
+  ctx.fillText(`${analytics.anchorYear} ${analytics.hasEstimates ? 'Dated Stops' : 'Daily Movement Heatmap'}`, M + 28, heatY + 40)
+  if (analytics.hasMonthOnly) {
+    ctx.fillStyle = '#9ab0b4'
+    ctx.font = '400 15px Mono, monospace'
+    ctx.fillText('Month-only stops appear in monthly totals', M + 300, heatY + 40)
+  }
 
   const cellSz = 19, cellGap = 5
   const gridLeft = M + 68, gridTop = heatY + 68
@@ -435,7 +469,8 @@ function renderDashboardPageCanvas(analytics, title) {
   ctx.font = '700 22px Sans, sans-serif'
   ctx.fillText('Top Regions & Sub-places', M + 28, botY + 42)
 
-  analytics.topHubs.slice(0, 6).forEach((h, idx) => {
+  const hubs = analytics.topHubs.slice(0, 6)
+  hubs.forEach((h, idx) => {
     const ry = botY + 84 + idx * 72
     ctx.fillStyle = '#fafaf4'
     ctx.font = '700 18px Sans, sans-serif'
@@ -444,7 +479,8 @@ function renderDashboardPageCanvas(analytics, title) {
     ctx.textAlign = 'right'
     ctx.fillStyle = '#8ff3db'
     ctx.font = '400 15px Mono, monospace'
-    ctx.fillText(`${h.daysCount}d  ·  ${h.subCount} ${h.subCount === 1 ? 'area' : 'areas'}`, M + halfW - 28, ry)
+    const span = analytics.hasEstimates ? `${h.stopsCount} ${h.stopsCount === 1 ? 'stop' : 'stops'}` : `${h.daysCount}d`
+    ctx.fillText(`${span}  ·  ${h.subCount} ${h.subCount === 1 ? 'area' : 'areas'}`, M + halfW - 28, ry)
     ctx.textAlign = 'left'
 
     const subsPreview = h.subPlaces.slice(0, 4).join(', ') + (h.subPlaces.length > 4 ? ` +${h.subPlaces.length - 4}` : '')
@@ -457,7 +493,8 @@ function renderDashboardPageCanvas(analytics, title) {
     roundRect(ctx, M + 28, ry + 31, barMax, 9, 4)
     ctx.fill()
     ctx.fillStyle = MONTH_PALETTE[idx % 12]
-    roundRect(ctx, M + 28, ry + 31, Math.max(10, (h.daysCount / analytics.maxHubDays) * barMax), 9, 4)
+    const share = analytics.hasEstimates ? h.stopsCount / analytics.maxHubStops : h.daysCount / analytics.maxHubDays
+    roundRect(ctx, M + 28, ry + 31, Math.max(10, share * barMax), 9, 4)
     ctx.fill()
   })
 
@@ -471,53 +508,61 @@ function renderDashboardPageCanvas(analytics, title) {
 
   ctx.fillStyle = '#fafaf4'
   ctx.font = '700 22px Sans, sans-serif'
-  ctx.fillText('Transport Split & Time of Day', rx + 28, botY + 42)
+  ctx.fillText(hasHourlyData ? 'Transport Split & Time of Day' : 'Transport Split', rx + 28, botY + 42)
 
-  const modeSum = Math.max(0.01, analytics.modes.localKm + analytics.modes.roadRailKm + analytics.modes.airKm)
   const modeRows = [
-    ['Local & Urban (<28 km/h)', analytics.modes.localKm, '#8ff3db'],
-    ['Road & Rail (28–230 km/h)', analytics.modes.roadRailKm, '#5bd2ff'],
-    ['Flights & High-Speed', analytics.modes.airKm, '#ff629f']
+    [analytics.hasEstimates ? 'Local Travel' : 'Local & Urban (<28 km/h)', analytics.modes.localKm, '#8ff3db'],
+    [analytics.hasEstimates ? 'Road, Rail & Boat' : 'Road & Rail (28–230 km/h)', analytics.modes.roadRailKm, '#5bd2ff'],
+    [hasHourlyData ? 'Flights & High-Speed' : 'Flights', analytics.modes.airKm, '#ff629f']
   ]
+  if (analytics.hasEstimates) modeRows.push(['Unspecified mode', analytics.modes.unknownKm, '#a3aeb4'])
+  const modeSum = modeRows.reduce((sum, row) => sum + row[1], 0) || 1
   modeRows.forEach(([name, kmVal, col], idx) => {
-    const my = botY + 86 + idx * 64
+    const my = botY + 86 + idx * 57
     const pct = Math.round((kmVal / modeSum) * 100)
     ctx.fillStyle = '#d7e7e9'
     ctx.font = '400 15px Mono, monospace'
     ctx.fillText(name, rx + 28, my)
     ctx.textAlign = 'right'
     ctx.fillStyle = col
-    ctx.fillText(`${Math.round(kmVal).toLocaleString()} km (${pct}%)`, rx + halfW - 28, my)
+    ctx.fillText(`${approx}${Math.round(kmVal).toLocaleString()} km (${pct}%)`, rx + halfW - 28, my)
     ctx.textAlign = 'left'
 
     const bw = halfW - 56
     ctx.fillStyle = '#0e2533'
     roundRect(ctx, rx + 28, my + 12, bw, 11, 5)
     ctx.fill()
-    ctx.fillStyle = col
-    roundRect(ctx, rx + 28, my + 12, Math.max(6, (kmVal / modeSum) * bw), 11, 5)
-    ctx.fill()
+    if (kmVal > 0) {
+      ctx.fillStyle = col
+      roundRect(ctx, rx + 28, my + 12, Math.max(6, (kmVal / modeSum) * bw), 11, 5)
+      ctx.fill()
+    }
   })
 
-  // 24-hour rhythm mini histogram
-  ctx.fillStyle = '#fafaf4'
-  ctx.font = '700 18px Sans, sans-serif'
-  ctx.fillText('24-Hour Activity Rhythm (Local Time)', rx + 28, botY + 312)
+  if (hasHourlyData) {
+    ctx.fillStyle = '#fafaf4'
+    ctx.font = '700 18px Sans, sans-serif'
+    ctx.fillText(analytics.hasEstimates ? '24-Hour Activity Rhythm (GPS Samples)' : '24-Hour Activity Rhythm (Local Time)', rx + 28, botY + 312)
 
-  const maxHr = Math.max(0.01, ...analytics.hourlyKm)
-  const hLeft = rx + 28, hWidth = halfW - 56, hBase = botY + 474, hMaxH = 128
-  const hSlot = hWidth / 24
-  for (let hr = 0; hr < 24; hr++) {
-    const bh = Math.max(4, (analytics.hourlyKm[hr] / maxHr) * hMaxH)
-    const hx = hLeft + hr * hSlot + 2
-    ctx.fillStyle = hr >= 6 && hr < 18 ? '#8ff3db' : '#5bd2ff'
-    roundRect(ctx, hx, hBase - bh, hSlot - 4, bh, 3)
-    ctx.fill()
-    if (hr % 6 === 0) {
-      ctx.fillStyle = '#8aa2a6'
-      ctx.font = '400 13px Mono, monospace'
-      ctx.fillText(`${String(hr).padStart(2, '0')}h`, hx, hBase + 24)
+    const maxHr = Math.max(0.01, ...analytics.hourlyKm)
+    const hLeft = rx + 28, hWidth = halfW - 56, hBase = botY + 474, hMaxH = 128
+    const hSlot = hWidth / 24
+    for (let hr = 0; hr < 24; hr++) {
+      const bh = Math.max(4, (analytics.hourlyKm[hr] / maxHr) * hMaxH)
+      const hx = hLeft + hr * hSlot + 2
+      ctx.fillStyle = hr >= 6 && hr < 18 ? '#8ff3db' : '#5bd2ff'
+      roundRect(ctx, hx, hBase - bh, hSlot - 4, bh, 3)
+      ctx.fill()
+      if (hr % 6 === 0) {
+        ctx.fillStyle = '#8aa2a6'
+        ctx.font = '400 13px Mono, monospace'
+        ctx.fillText(`${String(hr).padStart(2, '0')}h`, hx, hBase + 24)
+      }
     }
+  } else if (analytics.hasEstimates) {
+    ctx.fillStyle = '#9ab0b4'
+    ctx.font = '400 15px Mono, monospace'
+    ctx.fillText('Time of day is unavailable for these stops.', rx + 28, botY + 345)
   }
 
   // Footer attribution
@@ -571,7 +616,7 @@ function renderLogPagesCanvases(analytics, title) {
     ctx.fillText('VISITED SUB-PLACES', M + 540, tableTop + 32)
     ctx.fillText('DATES', M + 1090, tableTop + 32)
     ctx.textAlign = 'right'
-    ctx.fillText('LOCAL KM', W - M - 24, tableTop + 32)
+    ctx.fillText(analytics.hasEstimates ? 'DISTANCE' : 'LOCAL KM', W - M - 24, tableTop + 32)
     ctx.textAlign = 'left'
 
     slice.forEach((r, idx) => {
@@ -598,10 +643,11 @@ function renderLogPagesCanvases(analytics, title) {
 
       ctx.fillStyle = '#c8d9dc'
       ctx.fillText(r.dateSpan, M + 1090, y)
+      if (r.hasMonthOnly && r.daysCount) ctx.fillText('Includes month-only stops', M + 1090, y + 22)
 
       ctx.textAlign = 'right'
       ctx.fillStyle = '#8ff3db'
-      ctx.fillText(`${r.km.toFixed(1)} km`, W - M - 24, y)
+      ctx.fillText(`${r.estimated ? '≈ ' : ''}${r.km.toFixed(1)} km`, W - M - 24, y)
       ctx.textAlign = 'left'
     })
 

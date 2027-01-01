@@ -9,7 +9,7 @@ const metricsFields = {
   elapsed_seconds: [0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, '300+'],
   size_mb: [1, 10, 50, 200, '200+'],
   point_count: [1000, 10000, 50000, 200000, '200000+'],
-  source: ['demo', 'import', 'shelf'],
+  source: ['demo', 'import', 'shelf', 'manual', 'photos', 'mixed'],
   format: ['tall', 'wide'],
   kind: ['clip', 'full', 'poster', 'png', 'pdf'],
   file_type: ['json', 'zip', 'other'],
@@ -19,7 +19,7 @@ const metricsFields = {
   seconds: [5, 15, 30, 60, 90, 180],
   fps: [30, 60],
   music: [true, false],
-  feature: ['trim', 'exclude', 'music', 'reopen'],
+  feature: ['trim', 'exclude', 'music', 'reopen', 'manual', 'photos', 'google'],
   action: ['copy', 'native']
 }
 const metricsEvents = {
@@ -196,11 +196,12 @@ export function createMetrics({ location, navigator, hosted, preview, send = fet
     if (dryRun) return preview(event, properties)
     post('/api/metrics', { consent: true, event, properties })
     if (!session) return
-    // Furthest milestone reached with an imported timeline. Exclude demos and short clips.
+    // Furthest milestone reached with a personal journey. Exclude demos and short clips.
     let step = 0
     if (event === 'import_start') step = 1
     if (event === 'import_end' && properties.outcome === 'success') step = 2
-    if (properties.source === 'import') {
+    if (['import', 'photos', 'manual', 'mixed'].includes(properties.source)) {
+      if (event === 'feature_use' && ['manual','photos'].includes(properties.feature)) step = 2
       if (event === 'studio_ready') step = 3
       if (event === 'style_view') step = 4
       if (properties.kind === 'full' && event === 'export_start') step = 5

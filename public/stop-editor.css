@@ -1,0 +1,176 @@
+.stopEditor {
+  --stop-mint: #a6f4df;
+  --stop-muted: #a8b9b2;
+  --stop-line: #d4eee02d;
+  width: min(510px, calc(100vw - 28px));
+  max-height: 92vh;
+  max-height: 92dvh;
+  padding: 0;
+  overflow: hidden;
+  background: #19211e;
+  border: 1px solid #bdd9cc40;
+  border-radius: 14px;
+  color: #f5faf7;
+}
+.stopEditor[open] { display: flex; flex-direction: column; }
+.stopEditor :focus-visible { outline: 2px solid var(--stop-mint); outline-offset: 2px; }
+.stopEditorHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 24px 14px;
+  border-bottom: 1px solid var(--stop-line);
+}
+.stopEditorHead h2 {
+  margin: 0;
+  font-size: clamp(23px, 5vw, 29px);
+  letter-spacing: -0.8px;
+  outline: none;
+}
+.stopEditorClose {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -4px -6px -4px 10px;
+  border-radius: 9px;
+  color: var(--stop-muted);
+  font: 26px/1 system-ui, sans-serif;
+}
+.stopEditor form { min-height: 0; display: flex; flex-direction: column; }
+.stopEditorFields {
+  display: grid;
+  gap: 19px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px 24px 23px;
+}
+.stopEditorField { min-width: 0; display: grid; gap: 7px; }
+.stopEditorLabelRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stopEditor label { margin: 0; color: #eef6f0; font-size: 14px; font-weight: 650; }
+.stopEditor input:not([type=checkbox]), .stopEditor select {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 11px;
+  border: 1px solid var(--stop-line);
+  border-radius: 7px;
+  background: #121b18;
+  color: #f5faf7;
+  font-size: 16px;
+  color-scheme: dark;
+}
+.stopEditor input::placeholder { opacity: 1; color: #a0b0a7; }
+.stopEditor input:not([type=checkbox]):hover, .stopEditor select:hover { border-color: #a6f4df66; }
+.stopEditor [aria-invalid=true] { border-color: #ffc2b6 !important; }
+.stopEditor .stopEditorTextButton {
+  min-height: 30px;
+  padding: 3px 4px;
+  margin: -4px -4px -4px 0;
+  border-radius: 5px;
+  color: var(--stop-mint);
+  font-size: 13px;
+  text-align: end;
+}
+.stopEditor .stopEditorTextButton:hover { color: var(--stop-mint); text-decoration: underline; text-underline-offset: 3px; }
+.stopEditorOptions {
+  max-height: 221px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--stop-line);
+  border-radius: 8px;
+  background: #121b18;
+}
+.stopEditorOption, .stopEditorSelection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  min-height: 44px;
+  padding: 7px 11px;
+  font-size: 14px;
+}
+.stopEditorOption { cursor: pointer; }
+.stopEditorOption + .stopEditorOption { border-top: 1px solid var(--stop-line); }
+.stopEditorOption:hover, .stopEditorOption[aria-selected=true] { background: #243a32; }
+.stopEditorOption[aria-selected=true] { box-shadow: inset 2px 0 var(--stop-mint); }
+.stopEditorOption strong, .stopEditorSelection strong { overflow-wrap: anywhere; }
+.stopEditorOption span, .stopEditorSelection span {
+  color: var(--stop-muted);
+  font: 11.5px/1.5 var(--mono, monospace);
+  white-space: nowrap;
+}
+.stopEditorSelection {
+  justify-content: flex-start;
+  border: 1px solid #a6f4df38;
+  border-radius: 7px;
+  background: #20322a;
+  color: var(--stop-mint);
+}
+.stopEditorSelection::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentColor; }
+.stopEditorSelection span { margin-left: auto; }
+.stopEditorPinName { margin-top: 5px; }
+.stopEditor .stopEditorHint, .stopEditor .stopEditorError {
+  margin: 0;
+  color: var(--stop-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.stopEditor .stopEditorError { color: #ffc2b6; }
+.stopEditorMapPanel { display: grid; gap: 7px; }
+.stopEditorMapViewport {
+  position: relative;
+  margin-top: 2px;
+  border: 1px solid #36574a;
+  border-radius: 8px;
+  background: #101c1b;
+}
+.stopEditorMap {
+  display: block;
+  width: 100%;
+  height: clamp(180px, 32dvh, 250px);
+  border-radius: 7px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.stopEditorMap:active { cursor: grabbing; }
+.stopEditorZoom {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border: 1px solid #527668;
+  border-radius: 7px;
+  background: #527668;
+}
+.stopEditorZoom button {
+  width: 40px;
+  height: 40px;
+  background: #172520;
+  color: var(--stop-mint);
+  font: 20px/1 system-ui, sans-serif;
+}
+.stopEditorZoom button:first-child { border-radius: 6px 6px 0 0; }
+.stopEditorZoom button:last-child { border-radius: 0 0 6px 6px; }
+.stopEditorZoom button:hover, .stopEditor .stopEditorClose:hover { color: var(--stop-mint); background: #284138; }
+.stopEditorActions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 13px 24px 17px;
+  border-top: 1px solid var(--stop-line);
+}
+.stopEditorActions button { min-height: 44px; padding: 0 16px; border: 1px solid var(--stop-line); border-radius: 7px; }
+.stopEditorActions .stopEditorCancel:hover { color: var(--stop-mint); background: #22342d; }
+.stopEditorActions .stopEditorSave { background: var(--stop-mint); color: #0b1e16; border-color: transparent; font-weight: 700; }
+.stopEditorActions .stopEditorSave:hover { background: #c3fbea; color: #0b1e16; }
+
+@media (max-width: 540px) {
+  .stopEditor { width: calc(100vw - 20px); max-height: 94dvh; }
+  .stopEditorHead, .stopEditorFields, .stopEditorActions { padding-inline: 16px; }
+  .stopEditorFields { gap: 16px; }
+}

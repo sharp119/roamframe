@@ -7,6 +7,7 @@
     "pack": "node scripts/pack-assets.js",
     "build": "node scripts/build.js",
     "build:cloudflare": "node scripts/build.js --cloudflare",
+    "offline": "node scripts/offline.js",
     "start": "node scripts/pack-assets.js && node server.js",
     "test": "node --test"
   },

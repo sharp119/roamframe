@@ -179,7 +179,7 @@ export function createTileAtlas({ demoTiles = null, paintTile = null } = {}) {
           const surf = await decodeTile(new Blob([bytes], { type: 'image/jpeg' }), true)
           if (surf) { putLru(key, surf); return surf }
         }
-        if (mode === 'cached') {
+        if (mode !== 'satellite') {
           missing.add(key)
           return null
         }
@@ -289,16 +289,16 @@ export function createTileAtlas({ demoTiles = null, paintTile = null } = {}) {
     return false
   }
 
-  function draw(ctx, camX, camY, width, W, H, portrait, mode, onUpdate) {
+  function draw(ctx, camX, camY, width, W, H, portrait, mode, onUpdate, editor = false) {
     notifyUpdate = onUpdate || null
     let sharp = true
     ctx.fillStyle = paintTile ? '#71848b' : '#0d2231'
     ctx.fillRect(0, 0, W, H)
 
-    const aspect = portrait ? 1920 / 1080 : 1080 / 1920
+    const aspect = H / W
     const maxZoom = paintTile ? 13 : mode === 'cached' ? 9 : 11
-    const cy = adjustY(camY, width, portrait)
-    const lvls = levels(width, portrait, maxZoom)
+    const cy = editor ? camY : adjustY(camY, width, portrait)
+    const lvls = levels(editor ? width * 1920 / W : width, portrait, maxZoom)
 
     for (const [z, alpha] of lvls) {
       const n = 1 << z

@@ -84,7 +84,7 @@ function render() {
   add(dates, 'div',data.since)
   add(dates, 'div',number(data.views.reduce((n,r) => n+r.views,0)) + ' total views')
   const body = reset('steps')
-  const stages = ['Visit','Import started','File parsed','Editor ready','Map viewed','Full export started','Film exported']
+  const stages = ['Visit','Journey started','Data added','Editor ready','Map viewed','Full export started','Film exported']
   stages.forEach((name,i) => {
     const tr = add(body,'tr')
     add(tr,'td',name)
@@ -96,6 +96,7 @@ function render() {
   for (const [label, field] of [['Country','country'],['Channel','channel'],['Device','device'],['Browser','browser'],['Operating system','os'],['Encoding API','encoder']]) group(audience,label,visits,field)
   const activity = reset('activity')
   const byEvent = name => events.filter(e=>e.event===name)
+  group(activity,'Editor by source',byEvent('studio_ready'),'source')
   group(activity,'Feature use',byEvent('feature_use'),'feature')
   group(activity,'Save clicks',byEvent('save_click'),'kind')
   group(activity,'Share results',byEvent('share_action'),'outcome')

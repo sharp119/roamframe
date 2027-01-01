@@ -262,3 +262,21 @@ test('private report rolls up unique browsers, revisits and conversions without 
     assert.ok(!JSON.stringify(summary).includes(row.id))
   }
 })
+
+test('D1 separates creation methods and map styles without recording stop or photo details', async t => {
+  const {post, rows} = database(t)
+  const m = client()
+  m.consent(true)
+  for (const source of ['manual', 'photos', 'mixed']) {
+    m.track('style_view', {source, style:'paper', name:'Private stop'})
+    m.track('export_end', {source, style:'atlas', kind:'full', outcome:'success', filename:'private.jpg'})
+  }
+  const events = m.requests.filter(r => r.event !== 'visit')
+  assert.equal(events.length, 6)
+  assert.doesNotMatch(JSON.stringify(events), /private/i)
+  for (const event of events) assert.equal((await post('metrics', event)).status, 200)
+  assert.deepEqual(rows("SELECT source FROM export_results WHERE style='atlas' ORDER BY source").map(r=>r.source),
+    ['manual','mixed','photos'])
+  assert.equal((await post('metrics', { consent:true, event:'style_view',
+    properties:{source:'photos',style:'atlas',lat:5} })).status, 400)
+})

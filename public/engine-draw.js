@@ -97,13 +97,18 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
   })
 
   const pins = stops.slice().reverse()
-  const chap = buildChapters(frames, places, fps, stops)
+  // A town under an estimated connection isn't evidence of a visit.
+  const chap = buildChapters(frames, route.hasSparseStops ? [] : places, fps, stops)
   const chapterIdx = Int32Array.from(chap.map(c => c[0]))
 
   const dates = new Array(totalFrames)
   const frameMonths = new Uint8Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) {
     const d = formatOffsetDate(route.baseMs, route.offset, frames.tx[i])
+    if (route.hasMonthOnly) {
+      d.short = MONTHS[d.month]
+      d.full = d.short + ' ' + d.year
+    }
     dates[i] = d
     frameMonths[i] = d.month
   }

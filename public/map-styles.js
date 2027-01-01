@@ -10,9 +10,10 @@ const colors = {
 }
 
 const resources = new Map()
+const mapFiles = { geography: 'assets/geography.pack', relief: 'assets/relief.pack', contours: 'assets/contours.pack' }
 function loadPack(name, count) {
   if (!resources.has(name)) {
-    const task = fetch('assets/' + name + '.pack').then(async response => {
+    const task = fetch(mapFiles[name]).then(async response => {
       if (!response.ok) throw new Error('Map download failed. Retry or choose Trails.')
       let raw = await response.arrayBuffer()
       if (name !== 'relief' && new Uint8Array(raw)[0] === 31) {

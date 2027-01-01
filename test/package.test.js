@@ -54,3 +54,17 @@ test('the 2016 map credits cover the landing page, exports and licence links', (
     assert.doesNotMatch(text, /Sentinel data 2025|BY-NC-SA/)
   }
 })
+
+test('the three journey choices work across screen sizes and use a single map picker', () => {
+  const html = read('index.html')
+  for (const method of ['google', 'photos', 'manual']) {
+    assert.ok(html.includes('data-method="' + method + '"'))
+  }
+  for (const [, id] of read('builder.js').matchAll(/el\('([^']+)'\)/g)) {
+    assert.ok(html.includes('id="' + id + '"'), 'Missing builder element ' + id)
+  }
+  const beforeChoices = read('style.css').split('#landing[hidden] ~ #ways')[0]
+  assert.equal(beforeChoices.split('{').length, beforeChoices.split('}').length)
+  assert.equal(html.match(/name="mapStyle"/g).length, 6)
+  assert.doesNotMatch(html, /id="mapStyle"/)
+})

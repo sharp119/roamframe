@@ -371,14 +371,14 @@ export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
 
   // 2. Bundle & minify main application graph
   const appJs = bundleModules(
-    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'map-styles.js', 'engine-draw.js', 'engine-mp4.js', 'metrics.js', 'app.js'],
+    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'map-styles.js', 'engine-draw.js', 'engine-mp4.js', 'metrics.js', 'journey.js', 'stop-editor.js', 'photos.js', 'builder.js', 'app.js'],
     { "new Worker('worker.js', { type: 'module' })": `new Worker('${workerFile}')` }
   )
   const appFile = `a.${hashOf(appJs)}.js`
   writeFileSync(join(DIST, appFile), appJs)
 
   // 3. Minify CSS
-  const css = minifyCss(readFileSync(join(PUBLIC, 'style.css'), 'utf8'))
+  const css = minifyCss(['style.css', 'stop-editor.css', 'photos.css'].map(file => readFileSync(join(PUBLIC, file), 'utf8')).join('\n'))
   const cssFile = `s.${hashOf(css)}.css`
   writeFileSync(join(DIST, cssFile), css)
 
@@ -386,6 +386,8 @@ export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
   const html = minifyHtml(
     readFileSync(join(PUBLIC, 'index.html'), 'utf8')
       .replace('<!-- cloudflare -->', cloudflare ? '<meta name="roamframe-cloudflare" content="1">' : '')
+      .replace('<link rel="stylesheet" href="stop-editor.css">', '')
+      .replace('<link rel="stylesheet" href="photos.css">', '')
       .replace('href="style.css"', `href="${cssFile}"`)
       .replace('<script type="module" src="app.js"></script>', `<script defer src="${appFile}"></script>`)
   )

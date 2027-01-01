@@ -29,6 +29,29 @@ function formatMonthNice(ym) {
   return `${MONTH_NAMES[(m || 1) - 1]} ${y}`
 }
 
+export function isSparsePoint(point) {
+  return point.source === 'manual' || point.source === 'photo' || !!point.monthOnly
+}
+
+function legMode(prev, point, km, estimated) {
+  if (estimated) {
+    switch (point.mode) {
+      case 'walk':
+      case 'bike': return 'localKm'
+      case 'road':
+      case 'rail':
+      case 'boat': return 'roadRailKm'
+      case 'flight': return 'airKm'
+      default: return 'unknownKm'
+    }
+  }
+  const dtHours = Math.max(1 / 3600, (point.t - prev.t) / 3_600_000)
+  const speed = km / dtHours
+  if (point.flight || prev.flight || speed > 230 || km > 320) return 'airKm'
+  if (speed >= 28 || km > 18) return 'roadRailKm'
+  return 'localKm'
+}
+
 // Lookup both the exact local sub-place (e.g. Gurugram, Merano, Bormio) and the parent Metro/Region Hub (e.g. Delhi, Bolzano, Milan)
 function classifyCell(px, py, gaz) {
   const { xs, ys, ranks, nameAt, head, next, CELL, COLS } = gaz
@@ -110,11 +133,14 @@ export function filmStops(route, frames, gaz, hiddenNames, fps) {
   const stops = []
   for (const idx of route.stopIndices) {
     const x = route.ptx[idx], y = route.pty[idx]
-    const { subName, distance } = classifyCell(x, y, gaz)
+    const customName = route.stopNames?.get(idx)
+    const { subName, distance } = customName
+      ? { subName: customName, distance: 0 }
+      : classifyCell(x, y, gaz)
     if (!Number.isFinite(distance) || hiddenNames.has(subName)) continue
     const frame = idx === 0 ? 0 : Math.round(frames.fulltick[idx] * fps)
     const prev = stops.at(-1)
-    if (prev?.name === subName && Math.hypot(prev.x - x, prev.y - y) < 25 && idx !== route.tn.length - 1) continue
+    if (!customName && prev?.name === subName && Math.hypot(prev.x - x, prev.y - y) < 25 && idx !== route.tn.length - 1) continue
     const label = distance > 8 ? 'Near ' + subName : subName
     stops.push({ frame, x, y, name: subName, label })
   }
@@ -139,23 +165,30 @@ export function buildJourneyHierarchy(points, gaz) {
     }
 
     const ym = p.day.slice(0, 7)
-    const leafId = `${p.day}|${place.hubName}|${place.subName}`
+    const estimated = isSparsePoint(p)
+    const monthOnly = !!p.monthOnly
+    const day = monthOnly ? ym : p.day
+    const leafId = estimated ? `${p.source}:${p.stopId}` : `${day}|${place.hubName}|${place.subName}`
     pointLeafIds[i] = leafId
 
-    const stepKm = i > 0 ? distance(points[i - 1], p) : 0
+    const prev = points[i - 1]
+    const stepKm = prev && !p.afterTrim ? distance(prev, p) : 0
+    const timeLabel = estimated ? '' : formatLocalHM(p)
     let leaf = leavesMap.get(leafId)
     if (!leaf) {
       leaf = {
         id: leafId,
-        day: p.day,
-        dayLabel: formatDayNice(p.day),
+        day,
+        dayLabel: monthOnly ? formatMonthNice(ym) : formatDayNice(day),
         ym,
         monthLabel: formatMonthNice(ym),
         monthIndex: Number(ym.slice(5, 7)) - 1,
         hub: place.hubName,
-        sub: place.subName,
-        startHM: formatLocalHM(p),
-        endHM: formatLocalHM(p),
+        sub: estimated && p.name ? p.name : place.subName,
+        estimated,
+        monthOnly,
+        startHM: timeLabel,
+        endHM: timeLabel,
         firstT: p.t,
         lastT: p.t,
         pointsCount: 0,
@@ -165,11 +198,11 @@ export function buildJourneyHierarchy(points, gaz) {
       }
       leavesMap.set(leafId, leaf)
     }
-    leaf.endHM = formatLocalHM(p)
+    leaf.endHM = timeLabel
     leaf.lastT = p.t
     leaf.pointsCount++
-    // Attribute local movement (< 150 km step) to destination leaf summary
-    if (stepKm < 150) leaf.km += stepKm
+    // Attribute local GPS movement or the estimated incoming leg to the destination.
+    if (estimated || (prev && isSparsePoint(prev)) || stepKm < 150) leaf.km += stepKm
     leaf.latSum += p.lat
     leaf.lonSum += p.lon
   }
@@ -199,7 +232,7 @@ export function buildJourneyHierarchy(points, gaz) {
     }
     mGroup.km += leaf.km
     mGroup.pointsCount += leaf.pointsCount
-    mGroup.daysSet.add(leaf.day)
+    if (!leaf.monthOnly) mGroup.daysSet.add(leaf.day)
     mGroup.leafIds.push(leaf.id)
 
     let hGroup = mGroup.hubsMap.get(leaf.hub)
@@ -217,7 +250,7 @@ export function buildJourneyHierarchy(points, gaz) {
     }
     hGroup.km += leaf.km
     hGroup.pointsCount += leaf.pointsCount
-    hGroup.daysSet.add(leaf.day)
+    if (!leaf.monthOnly) hGroup.daysSet.add(leaf.day)
     hGroup.subSet.add(leaf.sub)
     hGroup.leaves.push(leaf)
     hGroup.leafIds.push(leaf.id)
@@ -259,7 +292,7 @@ export function buildJourneyHierarchy(points, gaz) {
     }
     hNode.km += leaf.km
     hNode.pointsCount += leaf.pointsCount
-    hNode.daysSet.add(leaf.day)
+    if (!leaf.monthOnly) hNode.daysSet.add(leaf.day)
     hNode.leafIds.push(leaf.id)
 
     let sNode = hNode.subsMap.get(leaf.sub)
@@ -277,7 +310,7 @@ export function buildJourneyHierarchy(points, gaz) {
     }
     sNode.km += leaf.km
     sNode.pointsCount += leaf.pointsCount
-    sNode.daysSet.add(leaf.day)
+    if (!leaf.monthOnly) sNode.daysSet.add(leaf.day)
     sNode.leaves.push(leaf)
     sNode.leafIds.push(leaf.id)
   }
@@ -349,20 +382,24 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
   const excludedLeaves = leaves.filter(l => excludedSet.has(l.id))
 
   let totalKm = 0
-  let localKm = 0, roadRailKm = 0, airKm = 0
+  let hasEstimates = false, hasMonthOnly = false, hasHourlyData = false
+  const modes = { localKm: 0, roadRailKm: 0, airKm: 0, unknownKm: 0 }
   const hourlyKm = new Float64Array(24)
   const dailyKm = new Map()
   const dailyPlace = new Map()
   const monthBuckets = new Map()
+  const legKmByLeaf = new Map()
+  const estimatedLeafIds = new Set()
 
+  let keptIndex = 0
   for (let i = 0; i < allPoints.length; i++) {
-    if (excludedSet.has(pointLeafIds[i])) continue
-    const leaf = hierarchy.leavesMap.get(pointLeafIds[i])
-    if (leaf && !dailyPlace.has(allPoints[i].day)) dailyPlace.set(allPoints[i].day, leaf.sub)
-  }
-
-  for (let i = 0; i < keptPoints.length; i++) {
-    const p = keptPoints[i]
+    const leafId = pointLeafIds[i]
+    if (excludedSet.has(leafId)) continue
+    const p = keptPoints[keptIndex++]
+    const prev = keptPoints[keptIndex - 2]
+    const estimated = isSparsePoint(p)
+    hasEstimates ||= estimated
+    hasMonthOnly ||= !!p.monthOnly
     const ym = p.day.slice(0, 7)
     if (!monthBuckets.has(ym)) {
       monthBuckets.set(ym, {
@@ -371,29 +408,38 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
         label: formatMonthNice(ym),
         monthIndex: Number(ym.slice(5, 7)) - 1,
         km: 0,
+        monthOnly: false,
         days: new Set(),
         hubs: new Set()
       })
     }
     const mb = monthBuckets.get(ym)
-    mb.days.add(p.day)
+    mb.monthOnly ||= !!p.monthOnly
+    if (!p.monthOnly) {
+      mb.days.add(p.day)
+      const leaf = hierarchy.leavesMap.get(leafId)
+      if (leaf && !dailyPlace.has(p.day)) dailyPlace.set(p.day, leaf.sub)
+    }
 
-    let d = 0
-    if (i > 0 && !p.afterTrim) {
-      const prev = keptPoints[i - 1]
-      d = distance(prev, p)
-      totalKm += d
-      mb.km += d
-      const dtHours = Math.max(1 / 3600, (p.t - prev.t) / 3_600_000)
-      const spd = d / dtHours
-      if (p.flight || prev.flight || spd > 230 || d > 320) airKm += d
-      else if (spd >= 28 || d > 18) roadRailKm += d
-      else localKm += d
-      hourlyKm[localHour(p)] += d
-    } else {
+    let dayKm = 0
+    if (prev && !p.afterTrim) {
+      const km = distance(prev, p)
+      const estimatedLeg = estimated || isSparsePoint(prev)
+      totalKm += km
+      mb.km += km
+      modes[legMode(prev, p, km, estimatedLeg)] += km
+      if (estimatedLeg) estimatedLeafIds.add(leafId)
+      if (estimatedLeg || km < 150) legKmByLeaf.set(leafId, (legKmByLeaf.get(leafId) || 0) + km)
+      if (!estimatedLeg) {
+        hasHourlyData = true
+        hourlyKm[localHour(p)] += km
+      }
+      if (!prev.monthOnly) dayKm = km
+    } else if (!estimated) {
+      hasHourlyData = true
       hourlyKm[localHour(p)] += 0.05
     }
-    dailyKm.set(p.day, (dailyKm.get(p.day) || 0) + d)
+    if (!p.monthOnly) dailyKm.set(p.day, (dailyKm.get(p.day) || 0) + dayKm)
   }
 
   for (const l of keptLeaves) {
@@ -417,7 +463,7 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
   // Peak travel day
   let peakDay = null
   for (const [day, km] of dailyKm.entries()) {
-    if (!peakDay || km > peakDay.km) {
+    if ((!hasEstimates || km > 0) && (!peakDay || km > peakDay.km)) {
       peakDay = { day, dayLabel: formatDayNice(day), km, place: dailyPlace.get(day) || '' }
     }
   }
@@ -429,13 +475,14 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
     allSubSet.add(`${l.hub}|${l.sub}`)
     let hs = hubStats.get(l.hub)
     if (!hs) {
-      hs = { hub: l.hub, days: new Set(), subs: new Set(), points: 0, km: 0, latSum: 0, lonSum: 0 }
+      hs = { hub: l.hub, days: new Set(), subs: new Set(), stops: 0, points: 0, km: 0, latSum: 0, lonSum: 0 }
       hubStats.set(l.hub, hs)
     }
-    hs.days.add(l.day)
+    if (!l.monthOnly) hs.days.add(l.day)
     hs.subs.add(l.sub)
+    hs.stops++
     hs.points += l.pointsCount
-    hs.km += l.km
+    hs.km += legKmByLeaf.get(l.id) || 0
     hs.latSum += l.lat * l.pointsCount
     hs.lonSum += l.lon * l.pointsCount
   }
@@ -444,6 +491,7 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
     .map(h => ({
       hub: h.hub,
       daysCount: h.days.size,
+      stopsCount: h.stops,
       subPlaces: Array.from(h.subs),
       subCount: h.subs.size,
       points: h.points,
@@ -451,14 +499,21 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
       lat: h.latSum / Math.max(1, h.points),
       lon: h.lonSum / Math.max(1, h.points)
     }))
-    .sort((a, b) => b.daysCount - a.daysCount || b.points - a.points)
+    .sort((a, b) => hasEstimates
+      ? b.stopsCount - a.stopsCount || b.daysCount - a.daysCount
+      : b.daysCount - a.daysCount || b.points - a.points)
 
-  const maxHubDays = Math.max(1, rankedHubs[0]?.daysCount || 1)
-  for (const h of rankedHubs) h.sharePct = Math.round((h.daysCount / Math.max(1, sortedDays.length)) * 100)
+  let maxHubDays = 1, maxHubStops = 1
+  for (const h of rankedHubs) {
+    maxHubDays = Math.max(maxHubDays, h.daysCount)
+    maxHubStops = Math.max(maxHubStops, h.stopsCount)
+    const share = hasEstimates ? h.stopsCount / keptLeaves.length : h.daysCount / sortedDays.length
+    h.sharePct = Math.round(share * 100)
+  }
 
   const homeBase = rankedHubs[0] || null
   let farthest = null
-  if (homeBase) {
+  if (homeBase && (!hasEstimates || keptLeaves.length > 1)) {
     for (const l of keptLeaves) {
       const distFromHome = distance({ lat: homeBase.lat, lon: homeBase.lon }, { lat: l.lat, lon: l.lon })
       if (!farthest || distFromHome > farthest.km) {
@@ -468,7 +523,8 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
   }
 
   // Monthly series: always populate 12 months when within a single year, or chronological months across multi-year spans
-  const years = [...new Set(sortedDays.map(d => d.slice(0, 4)))]
+  const months = Array.from(monthBuckets.keys()).sort()
+  const years = [...new Set(months.map(ym => ym.slice(0, 4)))]
   let monthly = []
   if (years.length === 1) {
     const y = years[0]
@@ -527,27 +583,42 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
       const keptInHub = h.leaves.filter(l => !excludedSet.has(l.id))
       if (!keptInHub.length) continue
       const subs = [...new Set(keptInHub.map(l => l.sub))]
-      const d0 = keptInHub[0].dayLabel
-      const d1 = keptInHub.at(-1).dayLabel
-      const kmSum = keptInHub.reduce((s, l) => s + l.km, 0)
+      const days = Array.from(new Set(keptInHub.filter(l => !l.monthOnly).map(l => l.day))).sort()
+      const d0 = days.length ? formatDayNice(days[0]) : m.label
+      const d1 = days.length ? formatDayNice(days.at(-1)) : m.label
+      const kmSum = keptInHub.reduce((s, l) => s + (legKmByLeaf.get(l.id) || 0), 0)
       chronologicalLog.push({
         month: m.label,
         monthIndex: m.monthIndex,
         hub: h.hub,
         subsText: subs.slice(0, 6).join(', ') + (subs.length > 6 ? ` +${subs.length - 6}` : ''),
         dateSpan: d0 === d1 ? d0 : `${d0.slice(0, 6)} – ${d1}`,
-        daysCount: new Set(keptInHub.map(l => l.day)).size,
+        daysCount: days.length,
+        hasMonthOnly: keptInHub.some(l => l.monthOnly),
+        estimated: keptInHub.some(l => l.estimated || estimatedLeafIds.has(l.id)),
         km: kmSum
       })
     }
   }
 
+  let dateSpan = 'No dates selected'
+  if (months.length) {
+    const firstMonth = monthBuckets.get(months[0])
+    const lastMonth = monthBuckets.get(months.at(-1))
+    const first = firstMonth.monthOnly ? firstMonth.label : formatDayNice(sortedDays[0])
+    const last = lastMonth.monthOnly ? lastMonth.label : formatDayNice(sortedDays.at(-1))
+    dateSpan = hasEstimates && first === last ? first : `${first} – ${last}`
+  }
+
   return {
     totalKm,
+    hasEstimates,
+    hasMonthOnly,
+    hasHourlyData,
     earthLaps: totalKm / 40075,
     activeDays: sortedDays.length,
     longestStreak,
-    dateSpan: sortedDays.length ? `${formatDayNice(sortedDays[0])} – ${formatDayNice(sortedDays.at(-1))}` : 'No dates selected',
+    dateSpan,
     anchorYear,
     hubCount: rankedHubs.length,
     subPlaceCount: allSubSet.size,
@@ -563,7 +634,8 @@ export function computeTravelAnalytics(allPoints, hierarchy, excludedSet = new S
     monthly,
     topHubs: rankedHubs.slice(0, 8),
     maxHubDays,
-    modes: { localKm, roadRailKm, airKm },
+    maxHubStops,
+    modes,
     hourlyKm,
     heatmapCells,
     keptPoints,

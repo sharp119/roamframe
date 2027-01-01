@@ -50,6 +50,7 @@ export function localServer({
   const db = new DatabaseSync(join(directory, 'site.sqlite'))
   db.exec(`
     PRAGMA secure_delete = ON;
+    CREATE TABLE IF NOT EXISTS features (event TEXT PRIMARY KEY, uses INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS counter (id INTEGER PRIMARY KEY, visits INTEGER, last INTEGER);
     INSERT OR IGNORE INTO counter VALUES (1, 0, NULL);
     CREATE TABLE IF NOT EXISTS subscribers (email TEXT PRIMARY KEY, consented INTEGER, token_hash TEXT UNIQUE);
@@ -87,11 +88,11 @@ export function localServer({
       if (req.method !== 'POST') return reply(405, 'Use POST.')
       if (origin !== undefined && origin !== 'http://' + host) return reply(403, 'Local requests only.')
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'])) return reply(415, 'Use JSON.')
-      if (!['/api/visit', '/api/subscribe', '/api/unsubscribe'].includes(path)) return reply(404, 'Unknown action.')
+      if (!['/api/visit', '/api/feature', '/api/subscribe', '/api/unsubscribe'].includes(path)) return reply(404, 'Unknown action.')
       const time = now()
       const quota = limits.get(path)
       if (!quota || time >= quota.reset) limits.set(path, { count: 0, reset: time + 60000 })
-      if (++limits.get(path).count > (path === '/api/visit' ? 60 : 10)) return reply(429, 'Try again in a minute.')
+      if (++limits.get(path).count > (path === '/api/feature' ? 120 : path === '/api/visit' ? 60 : 10)) return reply(429, 'Try again in a minute.')
       let body = ''
       req.setEncoding('utf8')
       for await (const chunk of req) {
@@ -108,6 +109,13 @@ export function localServer({
           db.prepare('UPDATE counter SET visits = visits + (last IS NULL OR ? - last >= 1800000), last = ? WHERE id = 1').run(time, time)
         }
         return reply(200, db.prepare('SELECT visits FROM counter WHERE id = 1').get())
+      }
+      if (path === '/api/feature') {
+        // Fixed aggregate counters, no visitor IDs, file properties or journey data.
+        const allowed = ['manual','photos','google','view_local','view_satellite','export_local','export_satellite']
+        if (Object.keys(data).length !== 1 || !allowed.includes(data.event)) return reply(400, 'Unknown event.')
+        db.prepare('INSERT INTO features VALUES (?,1) ON CONFLICT(event) DO UPDATE SET uses=uses+1').run(data.event)
+        return reply(200, {ok:true})
       }
       if (path === '/api/subscribe') {
         if (data.website) return reply(400, 'Leave the website field empty.')

@@ -9,3 +9,7 @@
 | Music | No recordings are bundled and no external music API is queried. Users supply local audio files they have permission to synchronize and share. |
 | Video encoding | Client-side WebCodecs (`VideoEncoder` H.264 + `AudioEncoder` AAC) with zero-dependency ISO-BMFF `.mp4` muxing (`MediaRecorder` fallback on legacy browsers). |
 | Tooling | Node.js built-ins only (`node:http`, `node:sqlite`, `node:zlib`, `node:test`) — zero third-party npm packages. |
+
+### Offline city map
+
+The worldwide vector layers in `public/assets/geography.pack` use [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) public-domain land, urban areas, lakes, rivers, roads, rail and borders. The same pack is used for every region. Labels use the GeoNames dataset credited above. These are generalized geographic features for illustration, unsuitable for navigation.

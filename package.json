@@ -6,6 +6,7 @@
   "scripts": {
     "pack": "node scripts/pack-assets.js",
     "build": "node scripts/build.js",
+    "offline": "node scripts/offline.js",
     "start": "node scripts/pack-assets.js && node server.js",
     "test": "node --test"
   },

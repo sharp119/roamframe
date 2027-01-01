@@ -4,13 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101412">
-<title>Roamframe — Make a travel film from Google Maps Timeline</title>
-<meta name="description" content="Turn your Google Maps Timeline into an animated 1080p travel film and downloadable travel analytics report directly in your browser.">
+<title>Roamframe — Make a travel film from photos, places or Timeline</title>
+<meta name="description" content="Turn your photos, places or Google Maps Timeline into an animated 1080p travel film and downloadable travel analytics report directly in your browser.">
 <meta property="og:title" content="Roamframe · Your year, in motion">
 <meta property="og:description" content="Curate stops, explore travel analytics, export PDF/PNG reports and render a 1080p travel film — 100% on your device.">
 <meta property="og:type" content="website">
 <link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="stop-editor.css">
+<link rel="stylesheet" href="photos.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -46,17 +48,19 @@
 <main>
 <input type="file" id="file" accept=".json,.zip,application/json,application/zip" hidden>
 
+<input type="file" id="photoInput" multiple accept="image/*,.heic,.heif" hidden>
+<input type="file" id="projectInput" accept=".roamframe" hidden>
 <section id="landing">
   <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
   <div class="wrap intro">
     <h1>Your year,<br><em>in motion<span>.</span></em></h1>
-    <p>Make a 1080p travel film from your Google Maps Timeline. Pick the stops and add your music.</p>
+    <p>Turn your photos, favourite places or Google Maps Timeline into a 1080p travel film.</p>
     <div class="actions">
-      <button class="primary import"><svg><use href="#upload"/></svg>Import timeline</button>
+      <button class="primary import"><svg><use href="#upload"/></svg>Create your timeline</button>
       <button class="outline demo"><svg><use href="#play"/></svg>Explore demo</button>
       <button class="outline resumeBtn" id="resume" hidden></button>
     </div>
-    <button class="link" data-open="guide">Where do I find my Timeline? <span>↗</span></button>
+    <button class="link" data-open="guide">Need your Google Timeline? <span>↗</span></button>
   </div>
   <div class="wrap transport">
     <div class="player">
@@ -73,16 +77,75 @@
 </section>
 
 <section id="strip" class="wrap">
-  <span><svg><use href="#lock"/></svg> Your Timeline file stays on your device.</span>
-  <button class="link" data-open="guide">Export from Android or iPhone <span>↗</span></button>
+  <span><svg><use href="#lock"/></svg> Your photos and Timeline files stay on this device.</span>
+  <button class="link" data-open="privacy">How privacy works <span>↗</span></button>
 </section>
+
+<section class="wrap" id="ways" aria-labelledby="waysTitle">
+  <h2 id="waysTitle">Choose where to start</h2>
+  <div class="wayGrid">
+    <button data-method="google">
+      <svg viewBox="0 0 220 94" aria-hidden="true">
+        <path d="M29 12h40l12 12v56H29z M69 12v13h12 M40 38h30m-30 10h16m-16 10h25"/>
+        <path class="trail" d="M69 48C95 48 94 20 118 20S139 74 163 74 174 40 194 40"/>
+        <circle cx="118" cy="20" r="4"/><circle cx="163" cy="74" r="4"/><circle cx="194" cy="40" r="4"/>
+      </svg>
+      <strong>Google Timeline <span>↗</span></strong><small>Bring in your JSON or ZIP export.</small>
+    </button>
+    <button data-method="photos">
+      <svg viewBox="0 0 220 94" aria-hidden="true">
+        <path d="M44 22l34-8m-34 8 11 56 33-7M137 15l38 9-12 54-29-6"/>
+        <g class="floatPhoto"><rect x="74" y="10" width="73" height="73" rx="4"/><path d="M81 64l18-23 10 12 13-18 18 29z"/><circle cx="94" cy="28" r="5"/></g>
+      </svg>
+      <strong>Photos <span>↗</span></strong><small>Find visits using photo dates and GPS.</small>
+    </button>
+    <button data-method="manual">
+      <svg viewBox="0 0 220 94" aria-hidden="true">
+        <path d="M29 25l53-13 56 13 53-13v57l-53 13-56-13-53 13zM82 12v57m56-44v57"/>
+        <path class="trail" d="M50 55Q70 28 101 52T164 39"/>
+        <circle cx="50" cy="55" r="4"/><path class="dropPin" d="M164 40q-12-13-12-20a12 12 0 1 1 24 0q0 7-12 20z"/><circle cx="164" cy="20" r="3"/>
+      </svg>
+      <strong>Build manually <span>↗</span></strong><small>Pick a place and a date or month.</small>
+    </button>
+  </div>
+  <div class="discover">
+    <div><h2>See the journey take shape</h2><p>Review visits on a map, compare months and choose the stops that make the film.</p><button class="link demo">Explore the Alps demo <span>↗</span></button></div>
+    <div class="miniGraph" aria-hidden="true"><div><span>THE ALPS</span>Distance by month</div>
+      <div class="bars"><i style="--bar:18%;--delay:0ms"></i><i style="--bar:31%;--delay:80ms"></i><i style="--bar:20%;--delay:160ms"></i><i style="--bar:40%;--delay:240ms"></i><i style="--bar:36%;--delay:320ms"></i><i style="--bar:70%;--delay:400ms"></i><i style="--bar:92%;--delay:480ms"></i><i style="--bar:60%;--delay:560ms"></i><i style="--bar:32%;--delay:640ms"></i><i style="--bar:45%;--delay:720ms"></i><i style="--bar:20%;--delay:800ms"></i><i style="--bar:30%;--delay:880ms"></i></div>
+      <div><span>JAN</span><span>DEC</span></div>
+    </div>
+  </div>
+  <div class="trust"><svg><use href="#lock"/></svg><h2>Your files stay with you</h2>
+    <p>No account needed. Build and export in your browser. Satellite maps only load if you agree.</p>
+    <button class="primary import">Create your timeline <svg><use href="#arrow"/></svg></button>
+  </div>
+</section>
+
+<dialog id="create" aria-labelledby="createTitle">
+  <button class="close" aria-label="Close">×</button>
+  <h2 id="createTitle">Create your timeline</h2>
+  <p id="createNote">Start with one source. You can add more later.</p>
+  <div class="choices">
+    <button data-method="google"><svg><use href="#upload"/></svg><span>Google Timeline<small>Choose a JSON or ZIP file</small></span>→</button>
+    <button data-method="photos"><svg><use href="#imageIcon"/></svg><span>Import photos<small>Read dates and locations on this device</small></span>→</button>
+    <button data-method="manual"><svg viewBox="0 0 24 24"><path d="M12 21Q4 13 4 9a8 8 0 1 1 16 0q0 4-8 12Z"/><circle cx="12" cy="9" r="3"/></svg><span>Build manually<small>Choose a place and when you visited</small></span>→</button>
+  </div>
+  <button class="link" id="openProject">Open a saved project</button>
+</dialog>
+
+<dialog id="stopActions" aria-labelledby="actionTitle">
+  <button class="close" aria-label="Close">×</button>
+  <h2 id="actionTitle">Edit stop</h2>
+  <p id="actionDate"></p><div id="actionList" class="choices"></div>
+</dialog>
 
 <section id="editor" class="wrap" hidden>
   <div class="windowBar">
     <div class="headRight">
       <button id="back" aria-label="Back to home">← Home</button>
       <span id="source"></span>
-      <button class="import">Change file</button>
+      <button class="import" id="addSource">+ Add</button>
+      <button id="projectMenu" aria-label="Journey options" aria-haspopup="dialog">•••</button>
     </div>
     <div class="windowFilters">
       <label class="inlineField"><span>Dates</span><select id="period"></select></label>
@@ -109,6 +172,14 @@
         <button type="button" id="resetSelection" class="textAccent" hidden>Select all</button>
       </div>
 
+      <div id="journeyTools">
+        <div class="editTools"><button id="addStop" class="primary smallCta">+ Add stop</button>
+          <button id="undoEdit" disabled>Undo</button><button id="redoEdit" disabled>Redo</button>
+        </div>
+        <button id="photoSummary" hidden></button>
+        <button id="overlap" class="textAccent" hidden></button>
+        <select id="sourceFilter" aria-label="Filter journey by source" hidden></select>
+      </div>
       <div class="treeControls">
         <div class="viewSwitch" role="group" aria-label="Group timeline by">
           <button type="button" id="groupMonth" aria-pressed="true">By date</button>
@@ -163,7 +234,7 @@
           <div class="dashCard">
             <div class="cardTopRow">
               <strong>Most visited places</strong>
-              <span class="cardLegend">By recorded days</span>
+              <span class="cardLegend" id="regionLegend">By recorded days</span>
             </div>
             <div id="topHubsChart" class="hubsList"></div>
           </div>
@@ -171,7 +242,7 @@
           <div class="dashCard">
             <div class="cardTopRow">
               <strong>Travel patterns</strong>
-              <span class="cardLegend">Estimated from speed</span>
+              <span class="cardLegend" id="modeLegend">Estimated from speed</span>
             </div>
             <div id="rhythmChart" class="rhythmWrap"></div>
           </div>
@@ -212,6 +283,7 @@
       </div>
       <label>Film title<input type="text" id="title" value="Travels" maxlength="12"></label>
       <p id="spec" class="note"></p>
+      <button class="textAccent" id="mapStyle">Use satellite imagery</button>
 
       <details id="studioStopsDrawer">
         <summary>Stops <small id="drawerCount">All included</small></summary>
@@ -274,25 +346,26 @@
   </div>
 
   <div class="fineprint">
-    <span class="madeWith">Roamframe by <a href="https://sharpinspace.me/" target="_blank" rel="noopener noreferrer">Aditya Paswan</a></span>
+    <span class="madeWith">Roamframe by <strong>sharp119</strong></span>
     <button data-open="guide">Get your Timeline</button>
     <button data-open="terms">Terms &amp; credits</button>
     <button data-open="privacy">Privacy</button>
-    <a class="footerLink" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub</a>
+    <a class="footerLink" href="https://www.linkedin.com/in/cs-aditya58/" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#linkedin"/></svg>LinkedIn</a>
+    <a class="footerLink" href="https://github.com/sharp119" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub</a>
   </div>
 </footer>
 
-<div id="drop" hidden>Drop your Timeline JSON or ZIP here</div>
+<div id="drop" hidden>Drop Timeline files, photos or a saved project here</div>
 
 <dialog id="instructions">
   <button class="close" aria-label="Close">×</button>
   <h2>How it works</h2>
   <ol>
-    <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
+    <li><strong>Start a timeline.</strong> Choose photos, add places manually or import a Google Maps export. <button class="link" data-open="guide">Show me how ↗</button></li>
     <li><strong>Choose a route.</strong> Select dates and places. You can also save a trip report as a PDF or PNG.</li>
     <li><strong>Render &amp; share your film.</strong> Open Film studio, pick 16:9 or 9:16 and a soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
   </ol>
-  <div class="actions"><button class="primary import">Import timeline</button><button class="outline demo">Explore demo</button></div>
+  <div class="actions"><button class="primary import">Create your timeline</button><button class="outline demo">Explore demo</button></div>
 </dialog>
 
 <dialog id="guide">
@@ -316,28 +389,29 @@
   <ol id="desktop" class="steps">
     <li><strong>Start on your phone</strong><span>Choose Android or iPhone above for the steps on the phone that recorded your trips.</span></li>
     <li><strong>Move the file to your computer</strong><span>Use a cable or AirDrop to transfer your saved file privately.</span></li>
-    <li><strong>Import your Timeline</strong><span>Choose Import timeline. Drop Timeline.json, location-history.json, or a Takeout .zip archive.</span></li>
+    <li><strong>Import your Timeline</strong><span>Choose Google Timeline. Drop Timeline.json, location-history.json, or a Takeout .zip archive.</span></li>
   </ol>
   <details><summary>Missing the export or some trips?</summary><p>Update Google Maps and check Your Timeline on the original phone and account. Menu names vary by version. If Timeline was off, or visits were deleted, past trips may be unavailable. You can still try the demo.</p></details>
-  <div class="actions"><button class="primary import">Import timeline</button><button class="outline demo">Explore demo</button></div>
+  <div class="actions"><button class="primary" data-method="google">Choose Timeline file</button><button class="outline demo">Explore demo</button></div>
 </dialog>
 
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
-  <p>Your Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
+  <p>Your photo metadata, Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
   <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
+  <p>Journey edits and photo previews stay in this tab. A project download includes locations and dates, even hidden stops, but no original photos or music. Keep it private. The local server counts visits and feature uses in aggregate. It stores an email address only if you sign up for updates.</p>
   <p>Saved videos expire after 24 hours. This page removes expired files while open or when you next visit. Choose “Clear all” to remove them now. Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>
 
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
   <p>Use only files you have permission to process and share. Make sure any soundtrack is cleared for your use. This tool is provided as is. Distances, inferred paths and nearby place names are approximate. Never use it for navigation.</p>
-  <p>Alps mosaic and satellite films use EOxCloudless by EOX IT Services GmbH with modified Copernicus Sentinel data 2025 under CC BY-NC-SA 4.0. Personal, noncommercial use only. See maps.eox.at and cloudless.eox.at. Place names from GeoNames, CC BY 4.0, geonames.org. Names and coordinates were selected and ranked locally. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
+  <p>Alps mosaic and satellite films use EOxCloudless by EOX IT Services GmbH with modified Copernicus Sentinel data 2025 under CC BY-NC-SA 4.0. Personal, noncommercial use only. See maps.eox.at and cloudless.eox.at. Offline map by Natural Earth. Place names from GeoNames, CC BY 4.0, geonames.org. Names and coordinates were selected and ranked locally. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
   <p>Roamframe is independent and is not affiliated with Google. The demonstration trip is fictional.</p>
 </dialog>
 
 <dialog id="permission">
   <h2>Load satellite map tiles?</h2>
-  <p>Your Timeline file stays inside your browser — nothing is uploaded to Roamframe servers.</p>
+  <p>Your original files stay on this device. You can also keep the offline city map.</p>
   <p id="tilesNotice">Rendering satellite maps requests imagery directly from EOX (tiles.maps.eox.at), which reveals your IP address and approximate travel areas to EOX. Tiles are cached locally in your browser. Personal, non-commercial use only under CC BY-NC-SA 4.0.</p>
   <div class="actions"><button class="primary" id="proceed">Load map</button><button class="outline close">Cancel</button></div>
 </dialog>

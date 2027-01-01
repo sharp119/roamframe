@@ -120,3 +120,12 @@ test('phone preview is opt-in, serves static assets and keeps APIs on loopback',
   assert.equal((await get('/api/visit', { ...phone, method: 'POST' })).status, 403)
   assert.equal((await get('/api/subscribe', { localAddress, method: 'POST' })).status, 403)
 })
+
+test('feature counters only accept a single known event name', async t => {
+  const {post} = fixture(t)
+  for (const event of ['photos','manual','google','view_local','export_satellite']) {
+    assert.equal((await post('feature',{event})).status,200)
+  }
+  assert.equal((await post('feature',{event:'photos',day:'2026-01-01'})).status,400)
+  assert.equal((await post('feature',{event:'Delhi'})).status,400)
+})

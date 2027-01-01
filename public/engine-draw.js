@@ -90,13 +90,18 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
   })
 
   const pins = stops.slice().reverse()
-  const chap = buildChapters(frames, places, fps, stops)
+  // A town under an estimated connection isn't evidence of a visit.
+  const chap = buildChapters(frames, route.hasSparseStops ? [] : places, fps, stops)
   const chapterIdx = Int32Array.from(chap.map(c => c[0]))
 
   const dates = new Array(totalFrames)
   const frameMonths = new Uint8Array(totalFrames)
   for (let i = 0; i < totalFrames; i++) {
     const d = formatOffsetDate(route.baseMs, route.offset, frames.tx[i])
+    if (route.hasMonthOnly) {
+      d.short = MONTHS[d.month]
+      d.full = d.short + ' ' + d.year
+    }
     dates[i] = d
     frameMonths[i] = d.month
   }
@@ -445,7 +450,9 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
     drawRuler(ctx, i, portrait ? H - 306 : H - 83, margin)
 
-    if (portrait) {
+    if (mode === 'local') {
+      drawText(ctx, 'Natural Earth   /   GeoNames  ·  CC BY 4.0', W * 0.5, H - (portrait ? 40 : 13), 16, 1, 0.76, 0.5)
+    } else if (portrait) {
       drawText(ctx, 'EOxCloudless   /   https://cloudless.eox.at by EOX IT Services GmbH', W * 0.5, H - 67, 18, 1, 0.8, 0.5)
       drawText(ctx, 'Contains modified Copernicus Sentinel data 2025   /   CC BY-NC-SA 4.0', W * 0.5, H - 40, 18, 1, 0.8, 0.5)
     } else {

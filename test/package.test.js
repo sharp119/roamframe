@@ -5,10 +5,14 @@ import { Script } from 'node:vm'
 
 const read = name => readFileSync(new URL('../public/' + name, import.meta.url), 'utf8')
 
-const ALLOWED_URLS = /^https?:\/\/(www\.w3\.org\/2000\/svg|github\.com\/sharp119|sharpinspace\.me|x\.com\/intent\/tweet|wa\.me\/|www\.linkedin\.com\/sharing|www\.reddit\.com\/submit|t\.me\/share)/
+const ALLOWED_URLS = /^https?:\/\/(www\.w3\.org\/2000\/svg|github\.com\/sharp119|www\.linkedin\.com\/in\/cs-aditya58\/$|x\.com\/intent\/tweet|wa\.me\/|www\.linkedin\.com\/sharing|www\.reddit\.com\/submit|t\.me\/share)/
 
 test('all UI references resolve and no unexpected third-party scripts or trackers are used', () => {
   const html = read('index.html')
+  const footer = html.split('<footer')[1].split('</footer>')[0]
+  assert.ok(footer.includes('Roamframe by <strong>sharp119</strong>'))
+  assert.ok(footer.includes('href="https://github.com/sharp119"'))
+  assert.ok(footer.includes('href="https://www.linkedin.com/in/cs-aditya58/"'))
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1])
   assert.equal(new Set(ids).size, ids.length)
   for (const [, id] of read('app.js').matchAll(/\$\('([^']+)'\)/g)) {

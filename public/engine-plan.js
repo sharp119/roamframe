@@ -2,6 +2,8 @@
 // Web Mercator projection, GPS bounce-spike cleaning, flight arc interpolation,
 // camera framing in film time, 65k-city regional gazetteer and chapter sequencing.
 
+import { distance as surfaceDistance } from './route.js'
+
 export const R = 6378.137
 export const WORLD = 2 * Math.PI * R
 const DEG = Math.PI / 180
@@ -170,12 +172,15 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
   const actStartMs = annual ? baseMs : first.t
   const actEndMs = annual ? Date.UTC(year + 1, 0, 1) - offset * 60000 : last.t
 
+  const sparse = samples.some(p => p.stopId)
   const bySec = new Map()
+  const stopSamples = new Map()
   for (const p of samples) {
     if (p.lat < -85.05 || p.lat > 85.05 || p.lon < -180 || p.lon > 180) continue
     const sec = (p.t - baseMs) / 1000
     if (sec >= 0 && sec < limitSec && !bySec.has(sec)) {
       bySec.set(sec, project(p.lat, p.lon))
+      if (sparse) stopSamples.set(sec,p)
     }
   }
   if (bySec.size < 2) throw new Error('Too few locations in the selected dates.')
@@ -199,7 +204,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
   }
 
   const legs = []
-  for (const [aMs, bMs, kmTotal, rawType] of activities) {
+  for (const [aMs, bMs, kmTotal, rawType] of (sparse ? [] : activities)) {
     const leftMs = Math.max(actStartMs, aMs)
     const rightMs = Math.min(actEndMs, bMs)
     if (leftMs >= rightMs || !(kmTotal >= 0) || !Number.isFinite(kmTotal)) continue
@@ -212,7 +217,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
   }
   legs.sort((a, b) => a.left - b.left || a.right - b.right)
 
-  const keep = filterGps ? cleanSpikes(times, px, py, legs) : new Uint8Array(nRaw).fill(1)
+  const keep = filterGps && !sparse ? cleanSpikes(times, px, py, legs) : new Uint8Array(nRaw).fill(1)
   const tiArr = [], xiArr = [], yiArr = []
   for (let i = 0; i < nRaw; i++) {
     if (keep[i]) {
@@ -265,6 +270,16 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     if (leg.kind === 'IN_TRAIN') for (let i = a; i < b; i++) rail[i] = 1
   }
 
+  // A mixed journey may have no activity records for entire legs. Use
+  // surface distances consistently with the dashboard, including flights.
+  if (sparse) {
+    for (let i=0; i<segCount; i++) {
+      const a = stopSamples.get(tn[i]), b = stopSamples.get(tn[i+1])
+      d[i] = surfaceDistance(a,b)
+      flying[i] = b.flight && !b.afterTrim ? 1 : 0
+      rail[i] = b.mode === 'rail' ? 1 : 0
+    }
+  }
   let totalInc = 0
   for (let i = 0; i < segCount; i++) totalInc += increments[i]
   const estimated = totalInc === 0
@@ -339,7 +354,7 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     const stayed = j && ti[j] - ti[j - 1] >= 1800 && before <= 4
     const isolated = before > 40 && after > 40 &&
       Math.hypot(xi[j - 1] - xi[j + 1], yi[j - 1] - yi[j + 1]) / scale < (before + after) * 0.8
-    if (!j || j === ti.length - 1 || stayed || isolated) stopIndices.push(searchSorted(tn, ti[j]))
+    if (!j || j === ti.length - 1 || stayed || isolated || stopSamples.get(ti[j])?.stopId) stopIndices.push(searchSorted(tn, ti[j]))
   }
 
   const daysSet = new Set()
@@ -350,7 +365,10 @@ export function prepareRoute(samples, activities, period, filterGps = true) {
     lastYear,
     offset,
     baseMs,
-    days: daysSet.size,
+    days: sparse ? new Set(samples.filter(p => !p.monthOnly).map(p => p.day)).size : daysSet.size,
+    hasSparseStops: sparse,
+    hasMonthOnly: samples.some(p => p.monthOnly),
+    stopNames: new Map(stopIndices.map(i => [i,stopSamples.get(tn[i])?.name]).filter(([,name]) => name)),
     stopIndices,
     tn: Float64Array.from(tn),
     ptx: Float64Array.from(ptx),

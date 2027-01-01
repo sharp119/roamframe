@@ -62,3 +62,7 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+
+# Bundled worldwide Natural Earth vectors for offline journeys.
+!public/assets/geography.pack
+*.roamframe

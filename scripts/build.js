@@ -357,7 +357,7 @@ export function buildStaticSite() {
   copyFileSync(join(PUBLIC, 'demo.json'), join(DIST, 'demo.json'))
   copyFileSync(join(PUBLIC, 'icon.svg'), join(DIST, 'icon.svg'))
   for (const asset of [
-    'alps.jpg', 'DMMono_400Regular.ttf', 'Lora.ttf', 'Sans.ttf', 'Space.ttf',
+    'geography.pack', 'alps.jpg', 'DMMono_400Regular.ttf', 'Lora.ttf', 'Sans.ttf', 'Space.ttf',
     'OFL.txt', 'Lora-OFL.txt', 'Sans-OFL.txt', 'Space-OFL.txt'
   ]) {
     const src = join(PUBLIC, 'assets', asset)
@@ -371,20 +371,22 @@ export function buildStaticSite() {
 
   // 2. Bundle & minify main application graph
   const appJs = bundleModules(
-    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'engine-draw.js', 'engine-mp4.js', 'app.js'],
+    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'city-map.js', 'engine-draw.js', 'engine-mp4.js', 'journey.js', 'stop-editor.js', 'photos.js', 'builder.js', 'app.js'],
     { "new Worker('worker.js', { type: 'module' })": `new Worker('${workerFile}')` }
   )
   const appFile = `a.${hashOf(appJs)}.js`
   writeFileSync(join(DIST, appFile), appJs)
 
   // 3. Minify CSS
-  const css = minifyCss(readFileSync(join(PUBLIC, 'style.css'), 'utf8'))
+  const css = minifyCss(['style.css', 'stop-editor.css', 'photos.css'].map(file => readFileSync(join(PUBLIC, file), 'utf8')).join('\n'))
   const cssFile = `s.${hashOf(css)}.css`
   writeFileSync(join(DIST, cssFile), css)
 
   // 4. Rewrite & minify index.html
   const html = minifyHtml(
     readFileSync(join(PUBLIC, 'index.html'), 'utf8')
+      .replace('<link rel="stylesheet" href="stop-editor.css">', '')
+      .replace('<link rel="stylesheet" href="photos.css">', '')
       .replace('href="style.css"', `href="${cssFile}"`)
       .replace('<script type="module" src="app.js"></script>', `<script defer src="${appFile}"></script>`)
   )

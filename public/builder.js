@@ -1,5 +1,5 @@
 import { editStop } from './stop-editor.js'
-import { scanPhotos, photoStops, reviewPhotos } from './photos.js'
+import { scanPhotos, photoStops, reviewPhotos, mobilePhotos, uniquePhotos } from './photos.js'
 import { journeyData, mergeTimeline, packJourney, unpackJourney, overlappingStops, travelModes } from './journey.js'
 
 const el = id => document.getElementById(id)
@@ -37,7 +37,7 @@ function regroup(project, photos) {
   return {...project,photos,stops:[...fixed,...visits]}
 }
 
-export function createBuilder({current, apply, loadPlaces, readTimeline, statusBox, fail, refresh, count, setIncluded}) {
+export function createBuilder({current, apply, loadPlaces, readTimeline, statusBox, fail, refresh, count, track, setIncluded}) {
   let undo = [], redo = [], scan
   let stopsByKey = new Map()
   function remember() {
@@ -145,19 +145,42 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
 
   async function importPhotos(files) {
     if (!files.length) return
+    const max = mobilePhotos ? 2000 : 10000
+    if (files.length > max) {
+      track('reliability',{reason:'photo_limit'})
+      throw new Error('Choose up to ' + max + ' photos at once. Add the rest in batches.')
+    }
+    if ((files.length >= max / 2 || files.some(f => f.size > (mobilePhotos ? 50 : 100) * 1024 ** 2)) &&
+        !confirm('This is a large selection. Smaller batches use less memory. Continue with all ' + files.length + ' photos?')) return
     const job = scan = new AbortController()
     statusBox('Reading photo details','Reading dates and GPS on this device…',true)
     try {
+      await new Promise(resolve => setTimeout(resolve,30))
       const records = await scanPhotos(files,{signal:job.signal,onProgress:(n,total) => {
         el('message').textContent = n + ' of ' + total + ' photos checked on this device'
         el('progress').value = n/total
       }})
       if (job.signal.aborted) return
       const project = current().project || emptyProject()
+      el('message').textContent = 'Checking for identical photos…'
+      const fresh = await uniquePhotos(project.photos,records,job.signal)
+      if (job.signal.aborted) return
+      const duplicates = records.length - fresh.length
+      const missing = records.filter(r => !Number.isFinite(r.lat)).length
+      const unreadable = records.filter(r => r.unreadable).length
+      const percent = n => Math.ceil(n * 100 / records.length)
+      track('photo_scan',{photos:records.length,missing:percent(missing),unsupported:percent(unreadable)})
+      if (!fresh.length) return statusBox('Already added','All selected photos are already in this journey.')
+      const next = regroup(project,[...project.photos,...fresh])
       el('status').close()
-      await update(regroup(project,[...project.photos,...records]))
+      await update(next)
+      const summary = el('importInfo')
+      summary.hidden = false
+      summary.textContent = [fresh.length+' added',duplicates && duplicates+' duplicates skipped',
+        missing && missing+' without GPS',records.filter(r => !r.day).length+' without dates',
+        unreadable && unreadable+' unreadable'].filter(Boolean).join(' · ')
       count('photos')
-      if (!current().points.length) showPhotos()
+      if (!photoStops(fresh).length) showPhotos()
     } finally { scan = null }
   }
   function showPhotos() {
@@ -187,7 +210,11 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
   for (const button of document.querySelectorAll('[data-method]')) button.onclick = attempt(async () => {
     button.closest('dialog')?.close()
     if (button.dataset.method === 'manual') return addStop()
-    el(button.dataset.method === 'photos' ? 'photoInput' : 'file').click()
+    if (button.dataset.method === 'photos') {
+      el('pickerStatus').textContent = 'Dates and locations stay on this device. You can fix missing details after import.'
+      return el('photoPicker').showModal()
+    }
+    el('file').click()
   })
   el('openProject').onclick = () => { el('create').close(); el('projectInput').click() }
   async function openFiles(files) {
@@ -205,11 +232,24 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
       readTimeline(file)
     } else await importPhotos(files)
   }
-  for (const id of ['file','photoInput','projectInput']) el(id).onchange = attempt(() => {
-    const files = [...el(id).files]
-    el(id).value = ''
-    return openFiles(files)
-  })
+  for (const id of ['file','photoInput','photoFiles','projectInput']) {
+    const input = el(id)
+    const photo = id.startsWith('photo')
+    const empty = () => {
+      if (photo) el('pickerStatus').textContent = 'No photos received. Choose again or try Browse files.'
+    }
+    input.onclick = () => {
+      input.value = ''
+      if (photo) el('pickerStatus').textContent = 'Waiting for photos from your device… If the picker closed without importing, try Browse files.'
+    }
+    input.oncancel = empty
+    input.onchange = attempt(async () => {
+      const files = Array.from(input.files || [])
+      if (!files.length) return empty()
+      if (photo) el('photoPicker').close()
+      await openFiles(files)
+    })
+  }
   el('projectMenu').onclick = () => {
     const state = current()
     actions('Save your journey','The project includes dates, locations and hidden stops. Keep it private. Photos, incomplete entries and audio stay out of the file.',[
@@ -288,5 +328,5 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
     else container.append(fragment)
   }
   return {google,syncTools,openStop,renderStopList,remember,drop:files => attempt(() => openFiles(files))(),cancel:()=>scan?.abort(),
-    clear:() => { undo = []; redo = []; stopsByKey.clear() }}
+    clear:() => { undo = []; redo = []; stopsByKey.clear(); el('importInfo').hidden = true; el('photoInput').value = el('photoFiles').value = '' }}
 }

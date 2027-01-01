@@ -1,10 +1,11 @@
 import {distance} from './route.js'
 
-const PHOTO_SCAN_CONCURRENCY = 4
+export const mobilePhotos = !!globalThis.matchMedia?.('(pointer: coarse), (max-width: 720px)').matches
+const PHOTO_SCAN_CONCURRENCY = mobilePhotos ? 1 : 4
 const PHOTO_HEADER_BYTES = 4096
 const PHOTO_METADATA_LIMIT = 1024 * 1024
 const PHOTO_CONTAINER_LIMIT = 512
-const PHOTO_PAGE_SIZE = 24
+const PHOTO_PAGE_SIZE = mobilePhotos ? 6 : 16
 const PHOTO_GROUP_RADIUS_KM = 0.5
 const DAY_MS = 86_400_000
 let photoReviewNumber = 0
@@ -40,7 +41,23 @@ function hasExifHeader(view) {
   return view.byteLength >= 6 && photoAscii(view, 0, 6) === 'Exif\x00\x00'
 }
 
-function photoReader(file, signal) {
+// A stalled iCloud item should never hold the rest of a selection hostage.
+async function photoRead(blob, signal, timeout) {
+  checkPhotoAbort(signal)
+  let timer, abort
+  try {
+    return await Promise.race([blob.arrayBuffer(),new Promise((_,reject) => {
+      abort = () => reject(new DOMException('Cancelled','AbortError'))
+      signal?.addEventListener('abort',abort,{once:true})
+      timer = setTimeout(() => reject(new Error('timeout')),timeout)
+    })])
+  } finally {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort',abort)
+  }
+}
+
+function photoReader(file, signal, timeout) {
   let prefix
   return async (start, length) => {
     checkPhotoAbort(signal)
@@ -48,7 +65,7 @@ function photoReader(file, signal) {
     if (prefix && start + length <= prefix.byteLength) {
       return new DataView(prefix, start, length)
     }
-    const buffer = await file.slice(start, start + length).arrayBuffer()
+    const buffer = await photoRead(file.slice(start, start + length),signal,timeout)
     checkPhotoAbort(signal)
     if (buffer.byteLength !== length) throw photoError()
     if (start === 0 && length <= PHOTO_HEADER_BYTES) prefix = buffer
@@ -78,7 +95,7 @@ function tiffEntries(view, start, littleEndian) {
 }
 
 function photoDayStamp(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.slice(0,4) < '1900') {
     return NaN
   }
   const stamp = Date.parse(value + 'T00:00:00Z')
@@ -346,11 +363,11 @@ async function heifPhotoExif(read, size) {
   return new DataView(bytes.buffer, tiff)
 }
 
-async function readOnePhoto(file, id, signal) {
+async function readOnePhoto(file, id, signal, timeout) {
   const record = {id: id, file: file, day: '', time: null, lat: null, lon: null,
     format: '', unreadable: false, excluded: false}
   try {
-    const read = photoReader(file, signal)
+    const read = photoReader(file, signal, timeout)
     const header = await read(0, Math.min(PHOTO_HEADER_BYTES, file.size))
     const bytes = header.byteLength
     let payload
@@ -377,14 +394,15 @@ async function readOnePhoto(file, id, signal) {
     }
     if (payload) Object.assign(record, parsePhotoExif(payload))
     if (!record.format) record.unreadable = true
-  } catch {
+  } catch (error) {
     checkPhotoAbort(signal)
+    record.timedOut = error.message === 'timeout'
     record.unreadable = true
   }
   return record
 }
 
-export async function scanPhotos(files, {signal, onProgress} = {}) {
+export async function scanPhotos(files, {signal, onProgress, timeout = 12000} = {}) {
   checkPhotoAbort(signal)
   const queue = Array.from(files)
   const records = new Array(queue.length)
@@ -398,18 +416,57 @@ export async function scanPhotos(files, {signal, onProgress} = {}) {
     while (next < queue.length) {
       checkPhotoAbort(signal)
       const index = next++
-      records[index] = await readOnePhoto(queue[index], 'photo-' + batch + '-' + index, signal)
+      records[index] = await readOnePhoto(queue[index], 'photo-' + batch + '-' + index, signal, timeout)
+      if (records[index].timedOut) records[index] = await readOnePhoto(queue[index], records[index].id, signal, timeout)
       checkPhotoAbort(signal)
       completed++
       const now = performance.now()
-      if (completed === queue.length || now - lastProgress >= 50) {
+      if (completed === queue.length || (mobilePhotos && completed % 3 === 0) || now - lastProgress >= 50) {
         lastProgress = now
         onProgress?.(completed, queue.length)
+        await new Promise(resolve => setTimeout(resolve,0))
       }
     }
   }))
   checkPhotoAbort(signal)
   return records
+}
+
+// Only compare same-size candidates. Read in chunks and never persist fingerprints.
+export async function uniquePhotos(existing, records, signal) {
+  const groups = new Map()
+  function keep(record) {
+    const size = record.file.size
+    if (!groups.has(size)) groups.set(size,[])
+    groups.get(size).push(record.file)
+  }
+  for (const record of existing) if (!record.unreadable) keep(record)
+  async function equal(a,b) {
+    if (a === b) return true
+    const chunk = 256 * 1024
+    for (let i=0; i<a.size; i+=chunk) {
+      const end = Math.min(i+chunk,a.size)
+      const x = new Uint8Array(await photoRead(a.slice(i,end),signal,6000))
+      const y = new Uint8Array(await photoRead(b.slice(i,end),signal,6000))
+      if (x.length !== end-i || y.length !== x.length) return false
+      for (let j=0;j<x.length;j++) if (x[j] !== y[j]) return false
+    }
+    return true
+  }
+  const fresh = []
+  for (const record of records) {
+    checkPhotoAbort(signal)
+    let duplicate = false
+    if (!record.unreadable) {
+      for (const file of groups.get(record.file.size) || []) {
+        try { if (await equal(file,record.file)) { duplicate = true; break } }
+        catch { checkPhotoAbort(signal); break }
+      }
+      if (!duplicate) keep(record)
+    }
+    if (!duplicate) fresh.push(record)
+  }
+  return fresh
 }
 
 function hasPhotoLocation(record) {
@@ -484,19 +541,33 @@ function photoCard(record, selection, thumbnails, onSelect) {
   thumbnail.textContent = 'Preview unavailable'
   const imageType = photoFormats[record.format]
   if (imageType) {
-    const url = URL.createObjectURL(record.file.slice(0, record.file.size, imageType))
-    thumbnails.push(url)
-    const image = document.createElement('img')
-    image.alt = ''
-    image.loading = 'lazy'
-    image.decoding = 'async'
-    image.addEventListener('load', () => {
-      image.classList.add('photo-loaded')
-      thumbnail.firstChild.remove()
-    }, {once: true})
-    image.addEventListener('error', () => image.remove(), {once: true})
-    image.src = url
-    thumbnail.append(image)
+    const load = () => {
+      if (mobilePhotos) {
+        for (const url of thumbnails) URL.revokeObjectURL(url)
+        thumbnails.length = 0
+        for (const img of entry.parentNode.querySelectorAll('.photo-thumb img')) {
+          img.parentElement.textContent = 'View'
+        }
+      }
+      const url = URL.createObjectURL(record.file.slice(0,record.file.size,imageType))
+      thumbnails.push(url)
+      const image = document.createElement('img')
+      image.alt = ''
+      image.loading = 'lazy'
+      image.decoding = 'async'
+      image.addEventListener('load', () => image.classList.add('photo-loaded'), {once:true})
+      image.addEventListener('error', () => { thumbnail.textContent = 'No preview' }, {once:true})
+      image.src = url
+      thumbnail.replaceChildren(image)
+    }
+    if (mobilePhotos) {
+      thumbnail.textContent = 'View'
+      thumbnail.removeAttribute('aria-hidden')
+      thumbnail.setAttribute('role','button')
+      thumbnail.tabIndex = 0
+      thumbnail.onclick = event => { event.preventDefault(); load() }
+      thumbnail.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') thumbnail.click() }
+    } else load()
   }
   const description = document.createElement('span')
   description.className = 'photo-description'
@@ -509,7 +580,7 @@ function photoCard(record, selection, thumbnails, onSelect) {
   const state = document.createElement('span')
   state.textContent = record.excluded ? 'Excluded' :
     record.day && hasPhotoLocation(record) ? 'Mapped' :
-    record.unreadable ? 'Unreadable metadata' :
+    record.timedOut ? 'Timed out · try Files' : record.unreadable ? 'Unreadable metadata' :
     hasPhotoLocation(record) ? 'Location found' : 'Missing location'
   if (record.name) description.title = record.name
   description.append(name, date, state)

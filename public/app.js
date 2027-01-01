@@ -1216,7 +1216,7 @@ const builder = createBuilder({
     await loadProject(input,false,restore)
   },
   loadPlaces:loadGazetteer, readTimeline:openFile, statusBox:status, fail:errorBox,
-  count:countFeature, refresh:()=>refreshDateWindow(), setIncluded:toggleLeafSet
+  count:countFeature, track, refresh:()=>refreshDateWindow(), setIncluded:toggleLeafSet
 })
 
 for (const b of all('.demo')) b.onclick = async () => {

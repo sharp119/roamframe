@@ -49,7 +49,14 @@
 <main>
 <input type="file" id="file" accept=".json,.zip,application/json,application/zip" hidden>
 
-<input type="file" id="photoInput" multiple accept="image/*,.heic,.heif" hidden>
+<dialog id="photoPicker" aria-labelledby="pickerTitle">
+  <button class="close" aria-label="Close">×</button>
+  <h2 id="pickerTitle">Import photos</h2>
+  <p id="pickerStatus" role="status"></p>
+  <label class="primary picker">Choose photos<input type="file" id="photoInput" multiple accept="image/*"></label>
+  <label class="outline picker">Browse files<input type="file" id="photoFiles" multiple accept=".jpg,.jpeg,.heic,.heif,.avif,.webp,.png"></label>
+  <p>On iPhone, wait for iCloud to download originals. If nothing arrives, try 10 at a time or save originals to Files. Use + Add for the next batch.</p>
+</dialog>
 <input type="file" id="projectInput" accept=".roamframe" hidden>
 <section id="landing">
   <canvas id="earth" aria-label="Fictional year of travel through the Alps"></canvas>
@@ -182,6 +189,7 @@
         <div class="editTools"><button id="addStop" class="primary smallCta">+ Add stop</button>
           <button id="undoEdit" disabled>Undo</button><button id="redoEdit" disabled>Redo</button>
         </div>
+        <p id="importInfo" role="status" hidden></p>
         <button id="photoSummary" hidden></button>
         <button id="overlap" class="textAccent" hidden></button>
         <select id="sourceFilter" aria-label="Filter journey by source" hidden></select>
@@ -417,7 +425,7 @@
   <p id="hostedPrivacy" hidden>Cloudflare serves this site and uses your IP address in memory to limit request bursts. We count page views, including reloads, without saving IP addresses in D1. If you sign up, we keep your email and consent time separately until you use your removal link.</p>
   <section id="metricsChoice" hidden>
     <label><input id="metricsOptIn" type="checkbox" autocomplete="off">Share usage stats for 30 days</label>
-    <p id="metricsInfo">Help us see which maps people view and export, where imports fail and how long renders take. We count creation methods, features, approximate file sizes and timings, referral category, country, device type, browser, operating system and encoding support. We remember your choice on this device for 30 days. If you agree, we use a random browser ID for repeat visits. Cloudflare D1 keeps hashed browser and session IDs, time in the foreground and the furthest import step for up to 30 days of reporting. We keep aggregate counts separately. No routes, media, filenames or emails enter these stats. Uncheck to stop and remove your browser ID.</p>
+    <p id="metricsInfo">Help us see which maps people view and export, where imports fail and how long renders take. We count creation methods, features, approximate file sizes, photo counts, missing GPS and unreadable percentages, recovery actions, quality settings and timings, referral category, country, device type, browser, operating system and encoding support. We remember your choice on this device for 30 days. If you agree, we use a random browser ID for repeat visits. Cloudflare D1 keeps hashed browser and session IDs, time in the foreground and the furthest import step for up to 30 days of reporting. We keep aggregate counts separately. No routes, media, filenames or emails enter these stats. Uncheck to stop and remove your browser ID.</p>
     <output id="metricsLog" hidden></output>
   </section>
   <p>Your photos, manual stops, Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {photoStops, scanPhotos} from '../public/photos.js'
+import {photoStops, scanPhotos, uniquePhotos} from '../public/photos.js'
 
 function exifFixture({little = true, date = '2025:12:31 23:59:59', gps = true, gpsBroken = false} = {}) {
   const bytes = Buffer.alloc(280)
@@ -202,4 +202,16 @@ test('groups nearby consecutive fixes per day while preserving revisits and manu
   assert.equal(result[0].name, 'Park')
   assert.equal(result[3].time, null)
   assert.ok(result.every(stop => stop.source === 'photo'))
+})
+
+test('a stalled iPhone item cannot block 29 other photos and exact copies are skipped', async () => {
+  const jpeg = jpegFixture(exifFixture())
+  const batch = Array.from({length:30},(_,i) => sizedPhoto(i+'.jpg',Buffer.concat([jpeg,Buffer.of(i)])))
+  batch[9].slice = () => ({arrayBuffer:() => new Promise(()=>{})})
+  const records = await scanPhotos(batch,{timeout:30})
+  assert.equal(records.filter(r=>r.day).length,29)
+  assert.equal(records[9].timedOut,true)
+  const [copy] = await scanPhotos([sizedPhoto('renamed.jpg',Buffer.concat([jpeg,Buffer.of(0)]))])
+  assert.deepEqual(await uniquePhotos(records,[copy]),[])
+  assert.equal((await uniquePhotos([],records)).length,30)
 })

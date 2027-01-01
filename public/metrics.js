@@ -1,5 +1,10 @@
 // Product events only. Never pass project objects, user text or exceptions to the network.
 const metricsFields = {
+  photo_count: [5,10,30,100,500,1000,2000,'2000+'],
+  gps_missing_pct: [0,10,25,50,75,100],
+  unreadable_pct: [0,10,25,50,75,100],
+  reason:['photo_limit','size','invalid','no_points','map_failed','recorder','lower_quality','timeout','codec','abandoned','draft_recovered','track_error','unsupported'],
+  quality:['720','1080','2160'],
   device: ['phone', 'tablet', 'desktop', 'unknown'],
   browser: ['Chrome', 'Safari', 'Firefox', 'Edge', 'Samsung', 'Opera', 'other'],
   os: ['Windows', 'macOS', 'iOS', 'Android', 'Linux', 'ChromeOS', 'other'],
@@ -23,18 +28,19 @@ const metricsFields = {
   action: ['copy', 'native']
 }
 const metricsEvents = {
+  photo_scan:['photos','missing','unsupported'], reliability:['reason'],
   visit: ['device','os','browser','channel','encoder'], guide_open: [], demo_start: ['source'],
   import_start: ['file_type', 'bytes'], import_end: ['outcome', 'stage', 'ms', 'points'],
   studio_ready: ['source'], preview_ready: ['source', 'format', 'style', 'ms'], preview_play: ['source', 'format', 'style'],
   style_view: ['source', 'style'],
-  export_start: ['source', 'kind', 'style', 'format', 'fps', 'seconds', 'music'],
-  export_end: ['source', 'kind', 'style', 'format', 'fps', 'seconds', 'music', 'outcome', 'stage', 'ms', 'bytes', 'container'],
+  export_start: ['source', 'kind', 'style', 'format', 'quality', 'fps', 'seconds', 'music'],
+  export_end: ['source', 'kind', 'style', 'format', 'quality', 'fps', 'seconds', 'music', 'outcome', 'stage', 'ms', 'bytes', 'container'],
   first_film_ready: ['source', 'format'], save_click: ['source', 'kind'],
   share_action: ['action', 'outcome'], feature_use: ['source', 'feature']
 }
 
 // Both sides use the same schema. Only the browser may convert raw numbers to buckets.
-const buckets = { ms: 'elapsed_seconds', bytes: 'size_mb', points: 'point_count' }
+const buckets = { photos:'photo_count',missing:'gps_missing_pct',unsupported:'unreadable_pct', ms: 'elapsed_seconds', bytes: 'size_mb', points: 'point_count' }
 
 export function metricsProperties(event, fields, encoded = false) {
   if (typeof event !== 'string' || !Object.hasOwn(metricsEvents, event) ||

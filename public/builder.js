@@ -105,7 +105,7 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
       track('reliability',{reason:'draft_recovered'})
     }
   })
-  for (const id of ['title','duration','format','trim']) el(id).addEventListener('input',()=>saveDraft())
+  for (const id of ['title','duration','seconds','format','trim']) el(id).addEventListener('input',()=>saveDraft())
   document.addEventListener('visibilitychange',()=>{ if (document.hidden && draftTimer) saveDraft(true) })
   function remember() {
     const state = current()
@@ -243,8 +243,9 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
       await update(next)
       const summary = el('importInfo')
       summary.hidden = false
+      const undated = records.filter(r => !r.day).length
       summary.textContent = [fresh.length+' added',duplicates && duplicates+' duplicates skipped',
-        missing && missing+' without GPS',records.filter(r => !r.day).length+' without dates',
+        missing && missing+' without GPS',undated && undated+' without dates',
         unreadable && unreadable+' unreadable'].filter(Boolean).join(' · ')
       count('photos')
       if (!photoStops(fresh).length) showPhotos()
@@ -261,7 +262,7 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
   async function google(input) {
     const project = current().project || emptyProject()
     await update({...project,google:mergeTimeline(project.google,input)})
-    if (current().project?.google) count('google')
+    if (current().project?.google && !input.track) count('google')
   }
   function choose() {
     const adding = !!current().project
@@ -324,20 +325,40 @@ export function createBuilder({current, apply, loadPlaces, readTimeline, statusB
   for (const id of ['file','photoInput','photoFiles','projectInput']) {
     const input = el(id)
     const photo = id.startsWith('photo')
+    let polling, handled
+    const stopPolling = () => clearInterval(polling)
     const empty = () => {
+      stopPolling()
       if (photo) el('pickerStatus').textContent = 'No photos received. Choose again or try Browse files.'
     }
-    input.onclick = () => {
-      input.value = ''
-      if (photo) el('pickerStatus').textContent = 'Waiting for photos from your device… If the picker closed without importing, try Browse files.'
-    }
-    input.oncancel = empty
-    input.onchange = attempt(async () => {
+    const receive = attempt(async () => {
       const files = Array.from(input.files || [])
       if (!files.length) return empty()
+      if (handled === input.files) return
+      handled = input.files
+      stopPolling()
       if (photo) el('photoPicker').close()
       await openFiles(files)
     })
+    input.onclick = () => {
+      input.value = ''
+      handled = null
+      if (!photo) return
+      el('pickerStatus').textContent = 'Waiting for photos from your device… If the picker closed without importing, try Browse files.'
+      // WebKit may populate files before notifying the page. Never read twice.
+      stopPolling()
+      const start = Date.now()
+      polling = setInterval(()=>{
+        if (input.files?.length) receive()
+        else if (Date.now()-start > 60000) empty()
+      },500)
+    }
+    if (photo) {
+      el('photoPicker').addEventListener('close',stopPolling)
+      input.oninput = receive
+    }
+    input.oncancel = empty
+    input.onchange = receive
   }
   el('projectMenu').onclick = () => {
     const state = current()

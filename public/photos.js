@@ -370,6 +370,11 @@ async function readOnePhoto(file, id, signal, timeout) {
     const read = photoReader(file, signal, timeout)
     const header = await read(0, Math.min(PHOTO_HEADER_BYTES, file.size))
     const bytes = header.byteLength
+    // Shortlist candidates from the header already in memory. Equality still
+    // requires checking the entire file, even if size and metadata match.
+    let hint = 0
+    for (let i=0;i<bytes;i++) hint = (Math.imul(hint,31)+header.getUint8(i))|0
+    record.hint = file.size + '/' + hint
     let payload
     if (bytes >= 2 && header.getUint16(0) === 0xffd8) {
       record.format = 'jpeg'
@@ -436,7 +441,7 @@ export async function scanPhotos(files, {signal, onProgress, timeout = 12000} = 
 export async function uniquePhotos(existing, records, signal) {
   const groups = new Map()
   function keep(record) {
-    const size = record.file.size
+    const size = record.hint
     if (!groups.has(size)) groups.set(size,[])
     groups.get(size).push(record.file)
   }
@@ -444,8 +449,8 @@ export async function uniquePhotos(existing, records, signal) {
   async function equal(a,b) {
     if (a === b) return true
     const chunk = 256 * 1024
-    for (let i=0; i<a.size; i+=chunk) {
-      const end = Math.min(i+chunk,a.size)
+    for (let end=a.size; end>0; end-=chunk) {
+      const i = Math.max(0,end-chunk)
       const x = new Uint8Array(await photoRead(a.slice(i,end),signal,6000))
       const y = new Uint8Array(await photoRead(b.slice(i,end),signal,6000))
       if (x.length !== end-i || y.length !== x.length) return false
@@ -458,7 +463,7 @@ export async function uniquePhotos(existing, records, signal) {
     checkPhotoAbort(signal)
     let duplicate = false
     if (!record.unreadable) {
-      for (const file of groups.get(record.file.size) || []) {
+      for (const file of groups.get(record.hint) || []) {
         try { if (await equal(file,record.file)) { duplicate = true; break } }
         catch { checkPhotoAbort(signal); break }
       }

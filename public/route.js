@@ -61,7 +61,7 @@ export function parseTimeline(data, year) {
 }
 
 export function timelineParser(year) {
-  let raw = []
+  let raw = [], rawOverflow = false
   let reduced = 0
   const fixes = []
   const flights = []
@@ -136,16 +136,18 @@ export function timelineParser(year) {
       }
     }
 
-    if (observations >= 2) raw = []
+    if (observations >= 2) { if (raw.length) raw = [] }
     else for (const row of list(data?.rawSignals)) {
       const p = row?.position
       if (!p) continue
       const time = instant(p.timestamp ?? row.timestamp)
       if (year && new Date(time.t + time.offset * minute).getUTCFullYear() !== Number(year)) continue
-      if (raw.length <= MAX_POINTS) raw.push([coordinates(p).join(','),time,number(p.accuracyMeters ?? p.accuracy)])
+      if (raw.length >= MAX_POINTS) rawOverflow = true
+      else raw.push([coordinates(p).join(','),time,number(p.accuracyMeters ?? p.accuracy)])
     }
   }
   function finish() {
+    if (observations < 2 && rawOverflow) throw new Error('Over 500,000 raw points. Import one year at a time.')
     if (observations < 2) for (const [point,time,accuracy] of raw) {
       if (accuracy > 500) skipped++
       else add(point,time)

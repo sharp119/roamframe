@@ -50,6 +50,7 @@ self.onmessage = async ({data}) => {
     const file = data.file || data
     if (typeof file.slice !== 'function') return self.postMessage(parseTimeline(JSON.parse(await file.text())))
     const parser = timelineParser(data.year)
+    if (typeof file.stream !== 'function') throw new Error('This browser cannot stream Timeline files. Update your browser or try a different device.')
     const files = await timelineStreams(file)
     for (const entry of files) await streamTimeline(entry,parser)
     self.postMessage({...parser.finish(),fileCount:files.length})

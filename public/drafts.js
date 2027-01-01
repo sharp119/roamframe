@@ -13,14 +13,20 @@ export async function draftSlot(operation,value,now = Date.now()) {
       let result
       tx.oncomplete = () => resolve(result)
       tx.onabort = tx.onerror = () => reject(new Error('Storage unavailable'))
-      if (operation === 'save') store.put({text:value,expires:now+86400000},'last')
-      else if (operation === 'delete') store.delete('last')
+      if (operation === 'save') {
+        store.put(value,'last')
+        store.put(now+86400000,'expires')
+      } else if (operation === 'delete') store.clear()
       else {
-        const request = store.get('last')
-        request.onsuccess = () => {
-          const record = request.result
-          if (record?.expires > now) result = operation === 'load' ? record.text : true
-          else if (record) store.delete('last')
+        // Checking expiry must not deserialize a large journey every minute.
+        const expiry = store.get('expires')
+        expiry.onsuccess = () => {
+          if (expiry.result > now) {
+            if (operation === 'load') {
+              const request = store.get('last')
+              request.onsuccess = () => { result = request.result }
+            } else result = true
+          } else if (expiry.result !== undefined) store.clear()
         }
       }
     })

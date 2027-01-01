@@ -1,4 +1,5 @@
 import { parseTimeline, buildRoute, trimEnds } from './route.js'
+import { createMetrics } from './metrics.js'
 import { createHero } from './hero.js'
 import { soundtrack } from './record.js'
 import { frameRange, prepareRoute, planFrames, decodeGazetteer, journeyPlaces } from './engine-plan.js'
@@ -16,6 +17,7 @@ import {
   generateAnalyticsPdfBlob
 } from './engine-report.js'
 import { unpackDemoTiles, createTileAtlas, clearTileCache } from './engine-tiles.js'
+import { createStyledAtlas } from './map-styles.js'
 import { createFilmRenderer } from './engine-draw.js'
 import { exportClientMovie } from './engine-mp4.js'
 import {
@@ -33,16 +35,56 @@ const show = id => { document.querySelector('dialog[open]')?.close(); $(id).show
 const offline = location.protocol === 'file:'
 const REPO_URL = 'https://github.com/sharp119/roamframe'
 const alps = new Image()
-alps.src = 'assets/alps.jpg'
+alps.src = 'assets/alps.jpg?v=2016'
 const demoData = fetch('demo.json').then(r => r.json())
 const ready = Promise.all([alps.decode(), demoData, ...['Space', 'Sans', 'Lora', 'Mono'].map(f => document.fonts.load('16px ' + f))])
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
 let hero, flightActive = !reduceMotion, travel = 0.64
 let isDemo = false
+const projectSource = () => isDemo ? 'demo' : 'import'
+const hosted = Boolean(document.querySelector('meta[name="roamframe-cloudflare"]'))
+const metrics = createMetrics({
+  location, navigator, hosted, page: document,
+  storage: (() => { try { return window.localStorage } catch {} })(),
+  preview(event, properties) {
+    const log = $('metricsLog')
+    log.textContent = [...log.textContent.split(' · ').filter(Boolean), event + (properties.style ? ' / ' + properties.style : '')].slice(-16).join(' · ')
+  }
+})
+const track = metrics.track
+if (metrics.available) {
+  $('metricsChoice').hidden = $('metricsLink').hidden = false
+  if (metrics.dryRun) {
+    $('metricsOptIn').nextSibling.textContent = 'Preview stats until reload'
+    $('metricsInfo').textContent = 'Local test only. The last 16 event names appear here. No usage events are sent.'
+    $('metricsLog').hidden = false
+  }
+  const choice = $('metricsOptIn')
+  function updateStats(value, restore = false) {
+    $('metricsLog').textContent = ''
+    choice.checked = value === true
+    $('askStats').hidden = metrics.dryRun || value !== undefined
+    $('metricsLink').hidden = !$('askStats').hidden
+    metrics.consent(choice.checked, restore)
+    $('metricsLink').firstElementChild.textContent = 'Usage stats · ' + (choice.checked ? 'On' : 'Off')
+    if (choice.checked) requestAnimationFrame(recordVisibleStyle)
+  }
+  choice.onchange = () => updateStats(choice.checked)
+  $('allowStats').onclick = () => updateStats(true)
+  $('skipStats').onclick = () => updateStats(false)
+  updateStats(metrics.readChoice()?.allowed, true)
+  window.addEventListener('storage', event => {
+    if (event.key === 'roamframe.stats.v2' || event.key === null) updateStats(metrics.readChoice()?.allowed, true)
+  })
+}
+let importStarted
 let data, playing = false, position = 0, lastFrame, playStart, source, worker, aborter, downloadURL, posterURL
 let audioContext, audioBuffer, tracks = [], decoding = 0
 let gazetteerPromise, demoTilesPromise, atlas, renderer, engineRoute, engineFrames
+let mapStyle = 'satellite', satelliteAtlas, filmPlan, previewVersion = 0
+const mapMode = () => mapStyle === 'satellite' ? (isDemo ? 'cached' : 'satellite') : 'styled'
+const styleName = () => mapStyle[0].toUpperCase() + mapStyle.slice(1)
 let frameCount = 0, fps = 30, previewReady = false, titleTimer, redrawQueued = false
 let savedSession = null
 let shelfUrls = []
@@ -90,7 +132,7 @@ async function loadGazetteer() {
 async function loadDemoTiles() {
   if (!demoTilesPromise) {
     demoTilesPromise = (async () => {
-      const res = await fetch('assets/demo-tiles.pack')
+      const res = await fetch('assets/demo-tiles.pack?v=2016')
       if (!res.ok) throw new Error('Could not load demo satellite pack.')
       return unpackDemoTiles(await res.arrayBuffer())
     })().catch(err => { demoTilesPromise = null; throw err })
@@ -131,8 +173,10 @@ $('copyCaption').onclick = async () => {
   const payload = raw.includes(url) ? raw : `${raw}\n${url}`
   try {
     await navigator.clipboard.writeText(payload)
+    track('share_action', { action: 'copy', outcome: 'success' })
     label.textContent = 'Copied ✓'
   } catch {
+    track('share_action', { action: 'copy', outcome: 'error' })
     $('shareText').select()
     label.textContent = 'Selected'
   }
@@ -149,7 +193,8 @@ function openShareCardDialog({
   daysText = '',
   spec = '',
   kind = 'Full film',
-  subtitle = ''
+  subtitle = '',
+  origin = 'shelf'
 }) {
   $('busyBox').hidden = true
   $('shareCard').hidden = false
@@ -167,12 +212,14 @@ function openShareCardDialog({
   $('shareHeading').textContent = title || 'Your film'
   $('shareSub').textContent = subtitle || 'Download a copy to keep.'
 
+  if (origin === 'shelf') track('feature_use', { source: origin, feature: 'reopen' })
   $('movie').src = downloadURL
   $('movie').play().catch(() => {})
 
   const dl = $('download')
   dl.href = downloadURL
   dl.download = filename
+  dl.onclick = () => track('save_click', { source: origin, kind: kind === '5s HD preview' ? 'clip' : 'full' })
   dl.querySelector('span').textContent = `Download ${format} (${formatBytes(videoBlob.size)})`
 
   const posterBtn = $('posterBtn')
@@ -181,6 +228,7 @@ function openShareCardDialog({
     posterBtn.hidden = false
     posterBtn.onclick = () => {
       const a = document.createElement('a')
+      track('save_click', { source: origin, kind: 'poster' })
       a.href = posterURL
       a.download = filename.replace(/\.(mp4|webm)$/i, '_Poster.png')
       a.click()
@@ -202,7 +250,10 @@ function openShareCardDialog({
       files,
       title: `${title || 'My'} travel film`,
       text: $('shareText').value
-    }).catch(() => {})
+    }).then(
+      () => track('share_action', { action: 'native', outcome: 'success' }),
+      error => track('share_action', { action: 'native', outcome: error.name === 'AbortError' ? 'cancel' : 'error' })
+    )
   } else {
     $('share').hidden = true
     $('share').onclick = null
@@ -281,7 +332,7 @@ async function renderSavedShelf() {
 
     const meta = document.createElement('div')
     meta.className = 'renderMeta'
-    meta.textContent = [item.spec, item.kmText, formatBytes(item.sizeBytes)].filter(Boolean).join('  ·  ')
+    meta.textContent = [item.spec, item.kmText, formatBytes(item.sizeBytes), !item.mapStyle && item.imageryYear !== 2016 && 'Earlier imagery · check original licence'].filter(Boolean).join('  ·  ')
 
     const actions = document.createElement('div')
     actions.className = 'renderActions'
@@ -298,6 +349,7 @@ async function renderSavedShelf() {
     saveLink.className = 'primary'
     saveLink.href = vUrl
     saveLink.download = item.filename
+    saveLink.onclick = () => track('save_click', { source: 'shelf', kind: item.kind === '5s HD preview' ? 'clip' : 'full' })
     saveLink.innerHTML = '<svg viewBox="0 0 24 24"><use href="#downloadIcon"/></svg><span></span>'
 
     saveLink.querySelector('span').textContent = item.videoBlob.type.includes('webm') ? 'Save WebM' : 'Save MP4'
@@ -365,7 +417,10 @@ window.onresize = () => {
   hero?.(travel)
   if (currentAnalytics) drawOverview(currentAnalytics)
 }
-for (const b of all('[data-open]')) b.onclick = () => show(b.dataset.open)
+for (const b of all('[data-open]')) b.onclick = () => {
+  if (b.dataset.open === 'guide') track('guide_open')
+  show(b.dataset.open)
+}
 for (const b of all('.close')) b.onclick = () => b.closest('dialog').close()
 
 function device(id) {
@@ -391,6 +446,7 @@ function status(title, message, busy = false) {
 function errorBox(message) { status('Something went wrong', message, false) }
 
 function cancel() {
+  if (worker) finishImport('cancel', 'worker')
   worker?.terminate(); worker = null
   aborter?.abort()
   $('status').close()
@@ -402,6 +458,7 @@ $('status').oncancel = e => {
   cancel()
 }
 $('status').onclose = () => {
+  $('movie').oncanplay = null
   $('movie').pause(); $('movie').removeAttribute('src'); $('movie').load()
   if (downloadURL) { URL.revokeObjectURL(downloadURL); downloadURL = null }
   if (posterURL) { URL.revokeObjectURL(posterURL); posterURL = null }
@@ -438,7 +495,13 @@ function editJourney() {
   window.scrollTo(0, 0)
 }
 $('toCurate').onclick = $('openFullAnalytics').onclick = editJourney
-$('toStudio').onclick = () => { switchStep('studio'); window.scrollTo(0, 0) }
+$('toStudio').onclick = async () => {
+  window.scrollTo(0, 0)
+  await switchStep('studio')
+  if (activeStep === 'studio' && !window.scrollY && $('mapStyles').getBoundingClientRect().bottom > innerHeight) {
+    $('screen').scrollIntoView({ block: 'start' })
+  }
+}
 
 // Grouping mode toggle in Step 1 (Month & Date vs. City & Sub-places)
 $('groupMonth').onclick = () => {
@@ -469,6 +532,7 @@ function checkStateForLeafIds(leafIds) {
 }
 
 function toggleLeafSet(leafIds, include) {
+  if (!include) track('feature_use', { source: projectSource(), feature: 'exclude' })
   for (const id of leafIds) {
     if (include) excludedLeaves.delete(id)
     else excludedLeaves.add(id)
@@ -961,6 +1025,7 @@ function onSelectionChanged() {
 // Download PDF & PNG Analytics Reports
 $('downloadPng').onclick = async () => {
   if (!currentAnalytics) return
+  track('save_click', { source: projectSource(), kind: 'png' })
   const btn = $('downloadPng')
   btn.disabled = true
   try {
@@ -981,6 +1046,7 @@ $('downloadPng').onclick = async () => {
 
 $('downloadPdf').onclick = async () => {
   if (!currentAnalytics) return
+  track('save_click', { source: projectSource(), kind: 'pdf' })
   const btn = $('downloadPdf')
   btn.disabled = true
   try {
@@ -1004,7 +1070,7 @@ function snapshotCurrentSession() {
   savedSession = {
     data,
     isDemo,
-    atlas,
+    satelliteAtlas, mapStyle,
     activeStep,
     treeMode,
     excluded: [...excludedLeaves],
@@ -1025,6 +1091,8 @@ function snapshotCurrentSession() {
 
 function leaveEditorToHome(pushHistory = true) {
   snapshotCurrentSession()
+  previewVersion++
+  filmPlan = atlas = null
   pause(false); resetAudio(); previewReady = false
   clearTimeout(titleTimer)
   data = renderer = engineRoute = engineFrames = currentHierarchy = currentAnalytics = null
@@ -1083,9 +1151,10 @@ $('file').onchange = () => {
 for (const b of all('.demo')) b.onclick = async () => {
   b.closest('dialog')?.close()
   try {
+    track('demo_start', { source: 'demo' })
     status('Opening demo trip', 'Loading offline Alps satellite mosaic and city index…', true)
     const [demo, demoTiles] = await Promise.all([demoData, loadDemoTiles(), loadGazetteer()])
-    atlas = createTileAtlas({ demoTiles })
+    satelliteAtlas = createTileAtlas({ demoTiles })
     await loadProject(parseTimeline(demo), true)
     $('status').close()
   } catch (e) {
@@ -1103,16 +1172,28 @@ window.ondrop = e => {
   if (e.dataTransfer.files.length && !document.querySelector('dialog[open]')) openFile(e.dataTransfer.files[0])
 }
 
+function finishImport(outcome, stage, points) {
+  if (importStarted === undefined) return
+  track('import_end', { outcome, stage, points, ms: performance.now() - importStarted })
+  importStarted = undefined
+}
+
 function openFile(file) {
   pause(false)
-  if (!/\.(json|zip)$/i.test(file.name)) return errorBox('Choose a .json or .zip Timeline export.')
-  if (!file.size || file.size > 150 * 1024 ** 2) return errorBox('Use a nonempty JSON or ZIP file up to 150 MB.')
+  importStarted = performance.now()
+  const type = /\.(json|zip)$/i.exec(file.name)?.[1].toLowerCase() || 'other'
+  track('import_start', { file_type: type, bytes: file.size })
+  if (type === 'other' || !file.size || file.size > 150 * 1024 ** 2) {
+    finishImport('error', 'validation')
+    return errorBox(type === 'other' ? 'Choose a .json or .zip Timeline export.' : 'Use a nonempty JSON or ZIP file up to 150 MB.')
+  }
   status('Reading your Timeline', 'Grouping cities, sub-places and travel analytics privately in your browser…', true)
   try {
     worker = new Worker('worker.js', { type: 'module' })
-    worker.onerror = () => { worker?.terminate(); worker = null; errorBox('The file could not be processed. Try a smaller export or another browser.') }
+    worker.onerror = () => { finishImport('error', 'worker'); worker?.terminate(); worker = null; errorBox('The file could not be processed. Try a smaller export or another browser.') }
     worker.onmessage = async e => {
       worker?.terminate(); worker = null
+      finishImport(e.data.error ? 'error' : 'success', 'parse', e.data.points?.length)
       if (e.data.error) return errorBox(e.data.error)
       try {
         await loadGazetteer()
@@ -1124,6 +1205,7 @@ function openFile(file) {
     }
     worker.postMessage(file)
   } catch {
+    finishImport('error', 'worker')
     errorBox('This browser cannot read the file locally. Try a modern Chrome, Safari, Edge or Firefox browser.')
   }
 }
@@ -1131,19 +1213,21 @@ function openFile(file) {
 async function loadProject(input, demo, restore = null) {
   await ready
   document.querySelector('dialog[open]')?.close()
-  if (!demo && !restore) {
-    const ok = await new Promise(resolve => {
-      const dialog = $('permission')
-      dialog.returnValue = ''
-      $('proceed').onclick = () => dialog.close('yes')
-      dialog.onclose = () => resolve(dialog.returnValue === 'yes')
-      show('permission')
-    })
-    if (!ok) return
-    atlas = createTileAtlas()
-  } else if (restore?.atlas) {
-    atlas = restore.atlas
+  if (restore) {
+    satelliteAtlas = restore.satelliteAtlas
+    mapStyle = restore.mapStyle
+  } else if (demo) {
+    mapStyle = 'satellite'
+  } else {
+    const choice = await askSatellite(true)
+    if (!choice) return
+    satelliteAtlas = choice === 'yes' ? createTileAtlas() : null
+    mapStyle = satelliteAtlas ? 'satellite' : 'midnight'
   }
+  previewVersion++
+  atlas = filmPlan = null
+  metrics.resetStyle()
+  selectMapStyle(mapStyle)
   pause(false); resetAudio(); data = input; isDemo = demo
   const india = !demo && data.points.filter(p => p.lat > 6 && p.lat < 38 && p.lon > 68 && p.lon < 98).length > data.points.length * 0.9
   const months = [...new Set(data.points.map(p => p.day.slice(0, 7)))].sort().reverse()
@@ -1182,7 +1266,25 @@ async function loadProject(input, demo, restore = null) {
   if (location.hash !== '#editor') history.pushState({ editor: true }, '', '#editor')
 
   await refreshDateWindow(restore?.position ?? null, restore?.activeStep || 'curate')
+  if (currentAnalytics) track('studio_ready', { source: projectSource() })
   window.scrollTo(0, 0)
+}
+
+// A completed render only counts once the canvas is actually on screen.
+function recordVisibleStyle() {
+  if (document.hidden || !previewReady || activeStep !== 'studio' || $('editor').hidden ||
+      $('preview').hidden || document.querySelector('dialog[open]')) return
+  const bounds = $('preview').getBoundingClientRect()
+  if (bounds.width && bounds.height && bounds.bottom > 0 && bounds.top < innerHeight &&
+      bounds.left < innerWidth && bounds.right > 0) {
+    track('style_view', { source: projectSource(), style: mapStyle })
+  }
+}
+if (metrics.available) {
+  if (typeof IntersectionObserver !== 'undefined') new IntersectionObserver(recordVisibleStyle).observe($('preview'))
+  else window.addEventListener('scroll', recordVisibleStyle, { passive: true })
+  document.addEventListener('visibilitychange', recordVisibleStyle)
+  document.addEventListener('close', recordVisibleStyle, true)
 }
 
 function drawPreview() {
@@ -1256,6 +1358,8 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
     renderTrees()
     renderDashboard(analytics)
   } catch (e) {
+    previewVersion++
+    filmPlan = null
     windowSamples = []
     currentHierarchy = null
     currentAnalytics = null
@@ -1282,13 +1386,57 @@ async function refreshDateWindow(initialFrame = null, targetStep = activeStep) {
   }
 }
 
+function askSatellite(importing) {
+  const dialog = $('permission')
+  dialog.returnValue = ''
+  $('useLocal').hidden = !importing
+  $('satelliteTitle').textContent = importing ? 'Choose a starting map' : 'Use satellite imagery?'
+  return new Promise(resolve => {
+    $('proceed').onclick = () => dialog.close('yes')
+    $('useLocal').onclick = () => dialog.close('local')
+    dialog.onclose = () => resolve(dialog.returnValue)
+    show('permission')
+  })
+}
+
+function selectMapStyle(style) {
+  mapStyle = style
+  for (const input of all('#mapStyles input')) input.checked = input.value === style
+}
+
+$('mapStyles').onchange = async event => {
+  const style = event.target.value
+  if (style === mapStyle || aborter) return
+  pause(false)
+  if (style === 'satellite' && !satelliteAtlas) {
+    if (await askSatellite(false) !== 'yes') {
+      selectMapStyle(mapStyle)
+      return
+    }
+    satelliteAtlas = createTileAtlas()
+  }
+  selectMapStyle(style)
+  // Keep the result visible if the user scrolled down to reach the picker.
+  const screen = $('screen').getBoundingClientRect()
+  if (screen.top < -30 && $('mapStyles').getBoundingClientRect().bottom - screen.top < innerHeight) {
+    $('screen').scrollIntoView({ block: 'start' })
+  }
+  if (!filmPlan || titleTimer) return rebuildStudioFilm(position)
+  // Reuse the plan and playhead while comparing styles, even after a failed map load.
+  await preparePreview(++previewVersion, performance.now())
+}
+
 // Build 1080p live film renderer in Step 2 strictly from the user's ticked/curated places & dates
 async function rebuildStudioFilm(initialFrame = null) {
+  const version = ++previewVersion
+  const started = performance.now()
+  filmPlan = null
   pause(false); previewReady = false
   checkCodec()
-  clearTimeout(titleTimer)
+  clearTimeout(titleTimer); titleTimer = null
   renderer = engineRoute = engineFrames = null
   $('preview').hidden = true
+  $('styleStatus').textContent = ''
   $('loading').hidden = false; $('retry').hidden = true
   $('stats').replaceChildren()
   $('detail').textContent = $('resolution').textContent = ''
@@ -1311,6 +1459,7 @@ async function rebuildStudioFilm(initialFrame = null) {
 
     $('empty').textContent = 'Planning camera and offline city labels…'
     const gaz = await loadGazetteer()
+    if (version !== previewVersion) return
     const portrait = opt.format === 'tall'
     fps = portrait ? 60 : 30
     const acts = $('trim').checked ? [] : currentAnalytics.excludedLeavesCount
@@ -1330,20 +1479,13 @@ async function rebuildStudioFilm(initialFrame = null) {
     }
     const places = journeyPlaces(engineRoute, gaz).filter(place => !hiddenNames.has(place.name))
     engineFrames = planFrames(engineRoute, portrait, opt.duration, fps, { demo: isDemo })
-    atlas ??= createTileAtlas(isDemo ? { demoTiles: await loadDemoTiles() } : {})
-    renderer = createFilmRenderer({
+    filmPlan = {
       route: engineRoute,
       frames: engineFrames,
       stops: filmStops(engineRoute, engineFrames, gaz, hiddenNames, fps),
-      places,
-      portrait,
-      fps,
-      title: opt.title,
-      mode: isDemo ? 'cached' : 'satellite',
-      atlas
-    })
-
-    frameCount = renderer.totalFrames
+      places, portrait, fps, title: opt.title
+    }
+    frameCount = engineFrames.t.length
     $('seek').max = frameCount - 1
     position = initialFrame !== null ? Math.min(frameCount - 1, Math.max(0, initialFrame)) : Math.round((frameCount - 1) * 0.36)
     $('preview').className = opt.format
@@ -1354,29 +1496,54 @@ async function rebuildStudioFilm(initialFrame = null) {
       : 'Drag the timeline to choose where your clip starts.'
     sync()
 
-    // Do not show an empty map while the first full-detail frame is loading.
-    const planned = renderer
-    $('empty').textContent = 'Loading the first map frame…'
-    try {
-      await atlas.prefetchWindow(engineFrames, portrait, isDemo ? 'cached' : 'satellite', position, position + 1)
-    } catch (error) {
-      if (planned !== renderer) return
-      throw error
-    }
-    if (planned !== renderer) return
+    await preparePreview(version, started)
+  } catch (error) {
+    if (version === previewVersion) previewError(error)
+  }
+}
+
+function previewError(error) {
+  renderer = null
+  previewReady = false
+  $('preview').hidden = true
+  $('loading').hidden = false
+  $('empty').textContent = error.message
+  $('styleStatus').textContent = ''
+  $('retry').hidden = false
+  $('resolution').textContent = ''
+  checkCodec()
+}
+
+async function preparePreview(version, started) {
+  previewReady = false
+  checkCodec()
+  const mode = mapMode()
+  const loading = 'Loading ' + styleName() + '…'
+  $('empty').textContent = $('styleStatus').textContent = loading
+  $('resolution').textContent = ''
+  $('retry').hidden = true
+  try {
+    let next = satelliteAtlas
+    if (mode === 'styled') next = filmPlan.style === mapStyle ? atlas : await createStyledAtlas(mapStyle)
+    if (version !== previewVersion) return
+    await next.prefetchWindow(engineFrames, filmPlan.portrait, mode, position, position + 1)
+    if (version !== previewVersion) return
+    atlas = next
+    filmPlan.style = mapStyle
+    renderer = createFilmRenderer({ ...filmPlan, mode, atlas })
     drawPreview()
+    $('styleStatus').textContent = ''
     $('loading').hidden = true
     $('preview').hidden = false
     previewReady = true
+    requestAnimationFrame(recordVisibleStyle)
+    track('preview_ready', { style: mapStyle, source: projectSource(), format: $('format').value, ms: performance.now() - started })
     studioDirty = false
     snapshotCurrentSession()
-  } catch (e) {
-    renderer = null
-    $('spec').textContent = ''
-    $('empty').textContent = e.message
-    $('retry').hidden = false
+    checkCodec()
+  } catch (error) {
+    if (version === previewVersion) previewError(error)
   }
-  checkCodec()
 }
 
 function settings() {
@@ -1412,13 +1579,14 @@ function play() {
     source = soundtrack(audioContext, audioBuffer, settings(), position / fps, audioContext.destination)
   }
   $('detail').textContent = 'Playing preview on this device.'
+  track('preview_play', { style: mapStyle, source: projectSource(), format: $('format').value })
   playing = true
   lastFrame = performance.now()
   playStart = lastFrame - (position * 1000) / fps
   setIcon('playback', true, 'preview')
 }
 
-$('retry').onclick = () => rebuildStudioFilm()
+$('retry').onclick = () => rebuildStudioFilm(position)
 $('restart').onclick = () => { pause(false); position = 0; sync(); play() }
 $('playback').onclick = () => (playing ? pause() : play())
 $('seek').oninput = () => {
@@ -1429,12 +1597,16 @@ $('seek').oninput = () => {
 }
 
 for (const id of ['period', 'month', 'from', 'to']) $(id).onchange = () => refreshDateWindow(null, activeStep)
+$('trim').addEventListener('change', () => {
+  if ($('trim').checked) track('feature_use', { source: projectSource(), feature: 'trim' })
+})
 for (const id of ['trim', 'duration']) $(id).onchange = () => rebuildStudioFilm()
 $('format').onchange = () => {
   if (!isDemo) $('duration').value = $('format').value === 'tall' ? '90' : '180'
   rebuildStudioFilm()
 }
 $('title').oninput = () => {
+  previewVersion++
   pause(false); previewReady = false; checkCodec()
   clearTimeout(titleTimer); titleTimer = setTimeout(() => rebuildStudioFilm(), 300)
 }
@@ -1514,6 +1686,7 @@ async function chooseTrack() {
     if (request !== decoding) return
     if (buffer.duration > 900) throw new Error()
     audioBuffer = buffer
+    track('feature_use', { source: projectSource(), feature: 'music' })
     $('offset').max = Math.floor((buffer.duration - 0.01) * 10) / 10
     $('mix').hidden = false; $('sound').textContent = 'On'
     $('audioStatus').textContent = Math.round(buffer.duration) + ' s · Press play to hear your mix.'
@@ -1537,48 +1710,69 @@ async function exportFilm(clip) {
   const activeRenderer = renderer
   const activeRoute = clip ? null : engineRoute
   const clipPos = position
+  const started = performance.now()
+  const attempt = {
+    source: projectSource(), kind: clip ? 'clip' : 'full', style: mapStyle, format: opt.format,
+    seconds: clip ? 5 : opt.duration, fps, music: Boolean(audioBuffer)
+  }
+  track('export_start', attempt)
+  let stage = 'maps', outcome = 'error'
   try {
-    status(clip ? 'Rendering 5-second HD clip' : 'Rendering your 1080p film', 'Preparing satellite maps…', true)
+    status(clip ? 'Rendering 5-second HD clip' : 'Rendering your 1080p film', 'Preparing ' + styleName() + '…', true)
     const blob = await exportClientMovie({
       renderer: activeRenderer,
       atlas,
       frames: engineFrames,
       portrait,
-      mode: isDemo ? 'cached' : 'satellite',
+      mode: mapMode(),
       fps,
       clipFrame: clip ? clipPos : null,
       audioBuffer,
       options: opt,
       signal: job.signal,
       onStatus: (_phase, text, progress) => {
+        stage = _phase
         $('message').textContent = text
         if (progress === null) $('progress').removeAttribute('value')
         else $('progress').value = progress
       }
     })
     if (job.signal.aborted) return
+    stage = 'finalizing'
     const ext = blob.type.includes('webm') ? 'webm' : 'mp4'
     const safeTitle = opt.title.replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Roamframe'
-    const formatTag = portrait ? 'Vertical' : 'Wide'
+    const formatTag = styleName() + '_' + (portrait ? 'Vertical' : 'Wide')
     const name = clip ? `${safeTitle}_${formatTag}_5s.${ext}` : `${safeTitle}_${formatTag}.${ext}`
     const [first, end] = frameRange(activeRenderer.totalFrames, fps, clip ? clipPos : null)
     const thumbFrame = first + Math.floor((end - first) * (clip ? 0.5 : 0.65))
-    const prepare = frame => atlas.prefetchWindow(engineFrames, portrait, isDemo ? 'cached' : 'satellite', frame, frame + 1, job.signal)
+    const prepare = frame => atlas.prefetchWindow(engineFrames, portrait, mapMode(), frame, frame + 1, job.signal)
     const { thumbBlob, posterBlob } = await captureRenderAssets(activeRenderer, thumbFrame, clip, prepare)
     if (job.signal.aborted) return
     const durationLabel = clip ? '5s' : (opt.duration >= 60 && opt.duration % 60 === 0 ? `${opt.duration / 60}m` : `${opt.duration}s`)
-    const specText = `${portrait ? '9:16' : '16:9'} · ${durationLabel}`
+    const specText = `${styleName()} · ${portrait ? '9:16' : '16:9'} · ${durationLabel}`
     const kmText = activeRoute ? `${activeRoute.totalKm.toLocaleString('en-US', { maximumFractionDigits: 1 })} km` : ''
     const daysText = activeRoute ? `${activeRoute.days} ${activeRoute.days === 1 ? 'day' : 'days'}` : ''
     const yearText = activeRoute ? (activeRoute.year !== activeRoute.lastYear ? `${activeRoute.year}–${activeRoute.lastYear}` : String(activeRoute.year)) : ''
 
     const entry = {
-      title: opt.title, year: yearText, kmText, daysText, filename: name,
+      title: opt.title, year: yearText, kmText, daysText, filename: name, mapStyle, imageryYear: mapStyle === 'satellite' ? 2016 : null,
       kind: clip ? '5s HD preview' : 'Full film',
       spec: specText, thumbBlob, posterBlob, videoBlob: blob
     }
     // Make the download available even if storage is blocked or a transaction stalls.
-    openShareCardDialog({ ...entry, subtitle: 'Saving in this browser…' })
+    openShareCardDialog({ ...entry, origin: attempt.source, subtitle: 'Saving in this browser…' })
+    outcome = 'success'
+    attempt.bytes = blob.size
+    attempt.container = ext
+    if (!clip && attempt.source === 'import') {
+      const movie = $('movie')
+      movie.oncanplay = () => {
+        movie.oncanplay = null
+        if (movie.videoWidth && movie.videoHeight && Math.abs(movie.duration - opt.duration) <= 1) {
+          track('first_film_ready', { source: 'import', format: opt.format })
+        }
+      }
+    }
     const cardUrl = downloadURL
     saveRenderedFilm(entry).catch(() => null).then(saved => {
       if (downloadURL === cardUrl) {
@@ -1589,15 +1783,18 @@ async function exportFilm(clip) {
       renderSavedShelf()
     })
   } catch (error) {
-    if (error.name !== 'AbortError') errorBox(error.message || 'Rendering failed. Try a shorter date range.')
+    if (error.name === 'AbortError') outcome = 'cancel'
+    else errorBox(error.message || 'Rendering failed. Try a shorter date range.')
   } finally {
+    if (job.signal.aborted) outcome = 'cancel'
+    track('export_end', { ...attempt, outcome, stage, ms: performance.now() - started })
     aborter = null
     if (renderer && previewReady) drawPreview()
   }
 }
 
 async function post(action, body = {}) {
-  const response = await fetch('/api/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const response = await fetch('/api/' + action, { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   const result = await response.json()
   if (!response.ok) throw new Error(result.error)
   return result
@@ -1605,21 +1802,28 @@ async function post(action, body = {}) {
 function checkLink() {
   if (!/^#remove=[a-f0-9]{64}$/.test(location.hash)) return
   $('confirm').hidden = false
-  $('removalStatus').textContent = 'Remove this address from the local list.'
+  $('removalStatus').textContent = 'Remove this address from the mailing list.'
   show('removal')
 }
-if (!offline && ['127.0.0.1', 'localhost'].includes(location.hostname)) {
+if (!offline && (hosted || ['127.0.0.1', 'localhost'].includes(location.hostname))) {
+  if (hosted) {
+    $('visits').title = 'Page views across all visitors, including reloads'
+    $('signupConsent').textContent = 'I agree to receive updates. Store my email in Cloudflare D1 until I unsubscribe.'
+    $('hostedPrivacy').hidden = false
+  }
   post('visit').then(({ visits }) => {
-    $('visits').lastElementChild.textContent = visits.toLocaleString() + (visits === 1 ? ' visit' : ' visits')
+    const label = hosted ? ' page view' : ' visit'
+    $('visits').lastElementChild.textContent = visits.toLocaleString() + label + (visits === 1 ? '' : 's')
     $('visits').hidden = $('signup').hidden = false
   }).catch(() => {})
   $('subscribe').onsubmit = async e => {
     e.preventDefault()
     const button = e.currentTarget.querySelector('button')
     button.disabled = true
+    $('unsub').hidden = true
     try {
       const { token } = await post('subscribe', { email: $('email').value, consent: $('consent').checked, website: $('website').value })
-      $('subStatus').textContent = token ? 'Saved locally. Keep the removal link below.' : 'If already subscribed, use your original removal link.'
+      $('subStatus').textContent = token ? 'Saved. Keep the removal link below.' : 'If already subscribed, use your original removal link.'
       if (token) {
         $('unsub').hidden = false
         $('unsub').href = '#remove=' + token

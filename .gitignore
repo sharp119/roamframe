@@ -62,3 +62,11 @@ node_modules/
 .DS_Store
 .idea/
 .vscode/
+!public/assets/geography.pack
+!public/assets/relief.pack
+!public/assets/contours.pack
+
+# Cloudflare local databases and account-specific bindings
+.wrangler/
+.dev.vars*
+wrangler.toml

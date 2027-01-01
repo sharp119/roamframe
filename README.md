@@ -1,6 +1,7 @@
 <div align="center">
   <img src="docs/logo.svg" width="84" height="84" alt="Roamframe compass mark">
   <h1>Roamframe</h1>
+  <p><a href="https://roamframe.pages.dev/">Open Roamframe</a></p>
   <p><strong>Turn your Google Maps Timeline into a cinematic 1080p travel film — 100% in your browser.</strong></p>
   <p>
     <a href="#quick-start"><img src="https://img.shields.io/badge/compute-100%25_on--device-0b252e?style=flat-square&labelColor=061318&color=8ff3db" alt="100% on-device compute"></a>
@@ -13,14 +14,16 @@
 
 <div align="center">
   <img src="docs/demo.gif" width="760" alt="Animated preview of a fictional year of travel through the Alps rendered by Roamframe">
-  <p><sub><em>Synthetic demo route across the Alps (fictional coordinates · EOxCloudless Sentinel-2 mosaic)</em></sub></p>
+  <p><sub><em>Synthetic demo route across the Alps (fictional coordinates · EOxCloudless 2016 · CC BY 4.0)</em></sub></p>
 </div>
 
 ---
 
 ## Overview
 
-**Roamframe** transforms a Google Maps Timeline export (`.json` or `.zip`) into an animated satellite travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
+**Roamframe** transforms a Google Maps Timeline export (`.json` or `.zip`) into an animated travel film — complete with smooth camera framing, glowing month-coloured trails, offline city labels, chapter transitions, a 12-month progress ruler and a rolling kilometre odometer.
+
+**Map styles** — In Film studio, choose a thumbnail under the timeline to compare the same frame across Satellite, Midnight, Paper, Terrain, Atlas and Trails. The style carries through to clips, full films and posters. For an imported trip, choose **Use Midnight** to start without requesting satellite tiles. The illustrated maps show regional geography and major roads, with less detail at neighbourhood scale. Trails draws the route and stops without a basemap.
 
 Your browser processes the Timeline file, music and video locally. With your consent, it requests satellite tiles from EOX, which can see your IP address and approximate travel areas. The demo uses bundled tiles.
 
@@ -88,6 +91,47 @@ npm test
 
 ---
 
+## Cloudflare Pages and D1
+
+The Cloudflare build serves the browser app from Pages. Only `/api/*` runs a Pages Function. D1 keeps daily counts, opt-in visit summaries and a separate mailing list. Rendering stays on the visitor's device. The usual static build needs no Cloudflare account or database.
+
+### Local testing
+
+Run these commands from the repository root. Copy the example only on first setup. Wrangler keeps the local D1 database in the ignored `.wrangler/` directory.
+
+```sh
+cp -n wrangler.toml.example wrangler.toml
+npm run build:cloudflare
+npx wrangler@4 d1 migrations apply DB --local
+npx wrangler@4 pages dev dist --port 8788
+```
+
+Open [the local preview](http://127.0.0.1:8788/). Turn on **Usage stats**, try the fictional demo, export a clip and reload. The choice should persist for 30 days when browser storage is available. To stop, uncheck usage stats in Privacy. In a second terminal, check the totals.
+
+```sh
+npx wrangler@4 d1 execute DB --local --command "SELECT * FROM daily_usage ORDER BY day DESC"
+npx wrangler@4 d1 execute DB --local --command "SELECT * FROM export_results ORDER BY day DESC"
+```
+
+- **Page views** count loads, including reloads. Common bots and browsers sending DNT or GPC are skipped. The public total counts page views, never unique people.
+- **Product stats** require permission. Visitors can decline or change their choice in Privacy. The browser stores the preference and, only after opt-in, a random ID for 30 days. Blocking storage limits this to the current page. Cloudflare handles connections and supplies a country code. The [allowlist](public/metrics.js) limits device, browser, OS, encoding, referral, timing, size and feature fields. The analytics tables omit IPs, raw user agents, URLs, filenames, routes and media.
+- **Visit summaries** contain hashed random browser and visit IDs, the UTC day, foreground seconds and furthest import step. A page load or a tracked event after 30 minutes of inactivity starts a visit. Earlier rows outside the last 30 UTC days are pruned on new visit writes. Daily event totals are kept separately without identifiers. Counts are best effort.
+- **Reporting** estimates unique browsers, returning browsers seen on an earlier UTC day, and the percentage of opted-in browsers that completed a full film from an import. The import funnel shows furthest progress, including visits that may still be active. A successful style view requires a visible rendered canvas. Switching back counts again. Changing a title or redrawing the same style does not. Failed or cancelled exports stay separate from clips and full films. A save click measures intent only.
+- **Email** requires explicit signup. The separate table holds the email, consent time and a hash of the removal token. Save the original removal link. A duplicate signup leaves it unchanged. No emails are sent. Verify ownership before sending any updates.
+
+### Private insights
+
+Run `node scripts/report-key.js preview` once before deploying. Put the printed hash binding in the indicated section of the ignored `wrangler.toml`. Use separate keys for `local` and `production`. Preserve the existing DB binding in each environment.
+
+Open `/insights` on the deployment and paste the key from `.local/preview-insights.key`. On macOS, `pbcopy < .local/preview-insights.key` copies it without printing it. Keep this file private. Only authenticated requests can read the fixed aggregate report. It never returns subscriber addresses or individual sessions. Without a configured hash, the report is disabled. To rotate the key, move the old file to secure storage, generate a replacement and deploy with the new hash. Retire old deployments that still accept the previous key.
+
+### Hosted preview and launch
+
+1. Sign in with `npx wrangler@4 login`. Create a Pages project with production branch `main` and set its name in the ignored `wrangler.toml`. Keep the local binding unchanged.
+2. Create a preview database with `npx wrangler@4 d1 create roamframe-preview`. Fill in and uncomment the preview block in `wrangler.toml`. Apply the schema with `npx wrangler@4 d1 migrations apply roamframe-preview --remote --env preview`.
+3. Run `npm run build:cloudflare` and `npx wrangler@4 pages deploy dist --branch feature/cloudflare` from the repository root. Check the fictional demo, opt-in, export, signup and removal on the HTTPS preview. Inspect the counts in the D1 console. Keep database access private.
+4. Review data retention and traffic limits. Each Pages instance limits signup bursts to five attempts per IP per UTC minute. These in-memory limits reset on cold starts and are independent across instances. For higher traffic, configure edge limits on your own domain. Create a separate production database, configure the production block and apply the migration using its name and `--env production`. Deploy the approved build to the production branch only after review. Keep the local database and project credentials out of Git.
+
 ## Getting Your Google Maps Timeline File
 
 Click **How do I get my Timeline?** inside the app for step-by-step instructions:
@@ -110,6 +154,6 @@ Contributions, bug reports and feature suggestions are welcome — see [CONTRIBU
 
 Code is licensed under the [MIT License](LICENSE). Map imagery, place data and fonts carry separate licences documented in [LICENSES.md](LICENSES.md):
 
-- **Satellite imagery**: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2025), adapted under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) for personal, non-commercial use.
+- **Satellite imagery**: [EOxCloudless](https://cloudless.eox.at) by EOX IT Services GmbH (contains modified Copernicus Sentinel data 2016), adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Keep the credits visible on maps and exported media. The vintage is independent of your trip dates. See [imagery terms](LICENSES.md) before changing the basemap.
 - **Offline city data**: [GeoNames](https://www.geonames.org/) (`cities5000`) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), plus public-domain IANA `tzdb` anchors.
 - **Typography**: DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License 1.1.

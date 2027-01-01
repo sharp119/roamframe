@@ -87,6 +87,8 @@ export async function saveRenderedFilm(entry, now = Date.now()) {
     filename: entry.filename,
     kind: entry.kind,
     spec: entry.spec,
+    mapStyle: entry.mapStyle,
+    imageryYear: entry.imageryYear,
     sizeBytes: entry.videoBlob.size,
     createdAt: now,
     expiresAt: now + RENDER_TTL_MS,

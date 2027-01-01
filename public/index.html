@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
+<!-- cloudflare -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101412">
@@ -57,6 +58,11 @@
       <button class="outline resumeBtn" id="resume" hidden></button>
     </div>
     <button class="link" data-open="guide">Where do I find my Timeline? <span>↗</span></button>
+    <div id="askStats" hidden>
+      <span>Share usage stats for 30 days? <button class="link" data-open="privacy">Details</button></span>
+      <div><button id="allowStats">Allow</button><button id="skipStats">No thanks</button></div>
+    </div>
+    <div id="metricsLink" hidden><button class="link" data-open="privacy">Usage stats · Off</button></div>
   </div>
   <div class="wrap transport">
     <div class="player">
@@ -68,7 +74,7 @@
       <div class="readout"><span id="heroDate"></span><strong id="mileage"></strong></div>
       <button class="expand demo" aria-label="Open demo in editor"><svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg></button>
     </div>
-    <div class="credit">EOxCloudless · cloudless.eox.at by EOX IT Services GmbH · Modified Copernicus Sentinel data 2025 · CC BY-NC-SA 4.0</div>
+    <div class="credit"><a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">EOxCloudless</a> by EOX IT Services GmbH · Contains modified Copernicus Sentinel data 2016 · <a href="https://creativecommons.org/licenses/by/4.0/" rel="license noopener noreferrer" target="_blank">CC BY 4.0</a></div>
   </div>
 </section>
 
@@ -195,6 +201,18 @@
         <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="Seek through film">
         <output id="elapsed"></output>
       </div>
+      <fieldset id="mapStyles">
+        <legend>Map style</legend>
+        <span id="styleStatus" role="status"></span>
+        <div class="styleGrid">
+          <label><input type="radio" name="mapStyle" value="satellite" checked><span aria-hidden="true" class="swatch" style="background-position:0% center"></span>Satellite</label>
+          <label><input type="radio" name="mapStyle" value="midnight"><span aria-hidden="true" class="swatch" style="background-position:20% center"></span>Midnight</label>
+          <label><input type="radio" name="mapStyle" value="paper"><span aria-hidden="true" class="swatch" style="background-position:40% center"></span>Paper</label>
+          <label><input type="radio" name="mapStyle" value="terrain"><span aria-hidden="true" class="swatch" style="background-position:60% center"></span>Terrain</label>
+          <label><input type="radio" name="mapStyle" value="atlas"><span aria-hidden="true" class="swatch" style="background-position:80% center"></span>Atlas</label>
+          <label><input type="radio" name="mapStyle" value="trails"><span aria-hidden="true" class="swatch" style="background-position:100% center"></span>Trails</label>
+        </div>
+      </fieldset>
       <div class="tools">
         <button id="restart">Replay</button>
         <span id="resolution"></span>
@@ -267,18 +285,19 @@
     <form id="subscribe">
       <div class="inline"><input id="email" type="email" required placeholder="Your email address" aria-label="Email address" maxlength="254"><button class="outline">Sign up</button></div>
       <input type="text" hidden id="website" tabindex="-1" autocomplete="off">
-      <label><input type="checkbox" id="consent" required>I agree to receive updates. Local list only, no mail sent.</label>
+      <label><input type="checkbox" id="consent" required><span id="signupConsent">I agree to receive updates. Local list only, no mail sent.</span></label>
       <p class="note" role="status" id="subStatus"></p>
       <a id="unsub" hidden>Save this link to unsubscribe</a>
     </form>
   </div>
 
   <div class="fineprint">
-    <span class="madeWith">Roamframe by <a href="https://sharpinspace.me/" target="_blank" rel="noopener noreferrer">Aditya Paswan</a></span>
+    <span class="madeWith">Roamframe by <strong>sharp119</strong></span>
     <button data-open="guide">Get your Timeline</button>
     <button data-open="terms">Terms &amp; credits</button>
     <button data-open="privacy">Privacy</button>
-    <a class="footerLink" href="https://github.com/sharp119/roamframe" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub</a>
+    <a class="footerLink" href="https://www.linkedin.com/in/cs-aditya58/" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true"><use href="#linkedin"/></svg>LinkedIn</a>
+    <a class="footerLink" href="https://github.com/sharp119" target="_blank" rel="noopener noreferrer"><svg><use href="#github"/></svg>GitHub</a>
   </div>
 </footer>
 
@@ -290,7 +309,7 @@
   <ol>
     <li><strong>Get your Timeline file.</strong> Export a copy of your travel history from the phone that recorded it. <button class="link" data-open="guide">Show me how ↗</button></li>
     <li><strong>Choose a route.</strong> Select dates and places. You can also save a trip report as a PDF or PNG.</li>
-    <li><strong>Render &amp; share your film.</strong> Open Film studio, pick 16:9 or 9:16 and a soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
+    <li><strong>Render &amp; share your film.</strong> Open Film studio, choose a map style, format and soundtrack, preview a 5-second HD clip, and export your 1080p film on-device.</li>
   </ol>
   <div class="actions"><button class="primary import">Import timeline</button><button class="outline demo">Explore demo</button></div>
 </dialog>
@@ -324,22 +343,31 @@
 
 <dialog id="privacy"><button class="close" aria-label="Close">×</button>
   <h2>Privacy &amp; cookies</h2>
+  <p id="hostedPrivacy" hidden>Cloudflare serves this site and uses your IP address in memory to limit request bursts. We count page views, including reloads, without saving IP addresses in D1. If you sign up, we keep your email and consent time separately until you use your removal link.</p>
+  <section id="metricsChoice" hidden>
+    <label><input id="metricsOptIn" type="checkbox" autocomplete="off">Share usage stats for 30 days</label>
+    <p id="metricsInfo">Help us see which maps people view and export, where imports fail and how long renders take. We count features, approximate file sizes and timings, referral category, country, device type, browser, operating system and encoding support. We remember your choice on this device for 30 days. If you agree, we use a random browser ID for repeat visits. Cloudflare D1 keeps hashed browser and session IDs, time in the foreground and the furthest import step for up to 30 days of reporting. We keep aggregate counts separately. No routes, media, filenames or emails enter these stats. Uncheck to stop and remove your browser ID.</p>
+    <output id="metricsLog" hidden></output>
+  </section>
   <p>Your Timeline JSON/ZIP, place curation, PDF/PNG analytics reports, audio tracks and video encoding all run 100% inside your browser on this device. No route data or media is ever uploaded to our servers. Offline city and sub-place matching uses a bundled 65,000-place GeoNames gazetteer so coordinates are never sent to a geocoding API.</p>
-  <p>With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in, cookies or third-party analytics.</p>
+  <p>Only Satellite uses external map tiles. With your permission, your browser requests satellite tiles directly from EOX (tiles.maps.eox.at). The Alps demo uses bundled offline satellite tiles. EOX can see your IP address and approximate travel areas. Downloaded tiles stay in your browser cache until you click “Clear cached map tiles” under Privacy. No location permission, Google sign-in or cookies required.</p>
   <p>Saved videos expire after 24 hours. This page removes expired files while open or when you next visit. Choose “Clear all” to remove them now. Exported videos can still reveal sensitive places even with stops unticked — review the preview before sharing.</p>
 </dialog>
 
 <dialog id="terms"><button class="close" aria-label="Close">×</button><h2>Terms &amp; credits</h2>
   <p>Use only files you have permission to process and share. Make sure any soundtrack is cleared for your use. This tool is provided as is. Distances, inferred paths and nearby place names are approximate. Never use it for navigation.</p>
-  <p>Alps mosaic and satellite films use EOxCloudless by EOX IT Services GmbH with modified Copernicus Sentinel data 2025 under CC BY-NC-SA 4.0. Personal, noncommercial use only. See maps.eox.at and cloudless.eox.at. Place names from GeoNames, CC BY 4.0, geonames.org. Names and coordinates were selected and ranked locally. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
+  <p>Satellite previews, thumbnails, films and posters use <a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">EOxCloudless</a> by EOX IT Services GmbH. Contains modified Copernicus Sentinel data 2016. Imagery has been colour graded and overlaid with routes and labels. Keep the map credits visible when sharing under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="license noopener noreferrer">CC BY 4.0</a>. Earlier exports retain their original licence.</p>
+  <p>Midnight, Paper, Terrain and Atlas use Natural Earth geography. Terrain adds contours derived from NOAA NCEI’s ETOPO 2022 elevation model. Roads and terrain are generalized and may omit local detail. Trails uses only your path and place labels.</p>
+  <p>Place names from GeoNames, CC BY 4.0, geonames.org. Names and coordinates were selected and ranked locally. Location anchors include IANA time zone data. Fonts include DM Sans, DM Mono, Space Grotesk and Lora under the SIL Open Font License.</p>
   <p>Roamframe is independent and is not affiliated with Google. The demonstration trip is fictional.</p>
 </dialog>
 
 <dialog id="permission">
-  <h2>Load satellite map tiles?</h2>
+  <h2 id="satelliteTitle">Choose a starting map</h2>
   <p>Your Timeline file stays inside your browser — nothing is uploaded to Roamframe servers.</p>
-  <p id="tilesNotice">Rendering satellite maps requests imagery directly from EOX (tiles.maps.eox.at), which reveals your IP address and approximate travel areas to EOX. Tiles are cached locally in your browser. Personal, non-commercial use only under CC BY-NC-SA 4.0.</p>
-  <div class="actions"><button class="primary" id="proceed">Load map</button><button class="outline close">Cancel</button></div>
+  <p id="tilesNotice"><strong>Satellite</strong> loads 2016 imagery from EOX. EOX can see your IP address and approximate travel areas. Your browser caches these tiles.</p>
+  <p><strong>Midnight</strong> and the other illustrated styles use bundled maps. No travel areas are sent to a map provider. Switch styles in Film studio.</p>
+  <div class="actions"><button class="primary" id="proceed">Use Satellite</button><button class="outline" id="useLocal">Use Midnight</button><button class="outline close">Cancel</button></div>
 </dialog>
 
 <dialog id="status">
@@ -403,6 +431,6 @@
   </div>
 </dialog>
 
-<dialog id="removal"><h2>Leave the mailing list?</h2><p id="removalStatus">Remove this address from the local list.</p><div class="actions"><button class="primary" id="confirm">Unsubscribe</button><button class="close">Close</button></div></dialog>
+<dialog id="removal"><h2>Leave the mailing list?</h2><p id="removalStatus">Remove this address from the mailing list.</p><div class="actions"><button class="primary" id="confirm">Unsubscribe</button><button class="close">Close</button></div></dialog>
 <script type="module" src="app.js"></script>
 </body></html>

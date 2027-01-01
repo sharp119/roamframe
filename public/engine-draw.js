@@ -5,12 +5,15 @@
 
 import { ease, buildChapters } from './engine-plan.js'
 
-const WHITE = '#fffef6'
-const INK = '#02101a'
-const PAL = [
+const NIGHT = [
   '#ffb236', '#f75f9a', '#39e7fc', '#aaff65',
   '#ff745c', '#ff57bf', '#ffd245', '#00efd6',
   '#b69aff', '#5bd2ff', '#ff8069', '#d2fb56'
+]
+const DAY = [
+  '#b3460d', '#a92465', '#006489', '#22723a',
+  '#bd332d', '#9a2779', '#a05409', '#006458',
+  '#654698', '#155897', '#b73b28', '#547014'
 ]
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
@@ -63,7 +66,11 @@ function searchRight(arr, val) {
   return lo
 }
 
-export function createFilmRenderer({ route, frames, places, stops = [], portrait, fps, title, mode, atlas }) {
+export function createFilmRenderer({ route, frames, places, stops = [], portrait, fps, title, mode, atlas, style = 'satellite' }) {
+  const light = style === 'paper' || style === 'atlas'
+  const foreground = light ? '#202c30' : '#fffef6'
+  const haloColor = light ? '#fff9e9' : '#02101a'
+  const PAL = light ? DAY : NIGHT
   const W = portrait ? 1080 : 1920
   const H = portrait ? 1920 : 1080
   const centerX = W * 0.5
@@ -130,7 +137,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     return ctx.measureText(str).width
   }
 
-  function drawText(ctx, s, x, y, size, face = 0, alpha = 1, align = 0, col = WHITE, halo = 0, spacing = 0) {
+  function drawText(ctx, s, x, y, size, face = 0, alpha = 1, align = 0, col = foreground, halo = 0, spacing = 0) {
     if (alpha <= 0.004 || !s) return
     ctx.font = fontSpec(face, size)
     ctx.textBaseline = 'alphabetic'
@@ -149,7 +156,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
         ctx.lineJoin = 'round'
         ctx.lineCap = 'round'
         ctx.lineWidth = halo
-        ctx.strokeStyle = hexRgba(INK, alpha * 0.88)
+        ctx.strokeStyle = hexRgba(haloColor, alpha * 0.88)
         ctx.strokeText(s, px, y + 1)
       }
       ctx.fillStyle = hexRgba(col, alpha)
@@ -159,8 +166,9 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
   function drawGrad(ctx, y1, y2, vals) {
     const g = ctx.createLinearGradient(0, y1, 0, y2)
+    const tint = style === 'paper' ? '#faf9f3' : style === 'atlas' ? '#faebca' : '#010913'
     for (let i = 0; i < vals.length; i++) {
-      g.addColorStop(i / (vals.length - 1), `rgba(1,9,19,${vals[i]})`)
+      g.addColorStop(i / (vals.length - 1), hexRgba(tint, vals[i]))
     }
     ctx.fillStyle = g
     ctx.fillRect(0, Math.min(y1, y2), W, Math.abs(y2 - y1))
@@ -225,7 +233,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
         ctx.stroke()
       }
       ctx.lineWidth = 2.15
-      ctx.strokeStyle = hexRgba(WHITE, 0.78 * op)
+      ctx.strokeStyle = hexRgba(foreground, 0.78 * op)
       ctx.stroke()
     }
   }
@@ -299,11 +307,11 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       const alpha = Math.min(run.first === 0 ? 1 : ease((i - run.first) / fade),
         run.last === totalFrames - 1 ? 1 : ease((run.last - i) / fade))
       if (!anchor) {
-        drawText(ctx, item.name, tx, ty, fs, 0, alpha * 0.76, 0.5, WHITE, 5)
+        drawText(ctx, item.name, tx, ty, fs, 0, alpha * 0.76, 0.5, foreground, 5)
         continue
       }
       const { x, y } = anchor
-      ctx.strokeStyle = hexRgba(WHITE, alpha * 0.9)
+      ctx.strokeStyle = hexRgba(foreground, alpha * 0.9)
       ctx.lineWidth = 2
       ctx.beginPath()
       ctx.moveTo(x, y)
@@ -314,7 +322,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       ctx.arc(x, y, 7, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
-      drawText(ctx, item.label, tx, ty, fs, 0, alpha, 0.5, WHITE, 7)
+      drawText(ctx, item.label, tx, ty, fs, 0, alpha, 0.5, foreground, 7)
     }
   }
 
@@ -344,7 +352,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       const x = marg + q * dx
       const w = dx - gap
       const f = m > q ? 1 : m < q ? 0 : frac
-      ctx.fillStyle = hexRgba(WHITE, 0.23)
+      ctx.fillStyle = hexRgba(foreground, 0.23)
       ctx.fillRect(x, y, w, 5)
       if (f > 0) {
         ctx.fillStyle = PAL[q]
@@ -359,11 +367,11 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
         1,
         q === m ? 1 : 0.66,
         0.5,
-        q === m ? PAL[q] : WHITE
+        q === m ? PAL[q] : foreground
       )
     }
     const pos = marg + dx * m + (dx - gap) * frac
-    ctx.strokeStyle = WHITE
+    ctx.strokeStyle = foreground
     ctx.lineWidth = 3
     ctx.lineCap = 'round'
     ctx.beginPath()
@@ -387,7 +395,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     const top = portrait ? 200 : 92
     drawRose(ctx, margin + 26, top - 12, 27, col)
     const headSize = portrait ? 33 : 30
-    drawText(ctx, upperTitle, margin + 72, top, headSize, 2, 1, 0, WHITE, 0, 5)
+    drawText(ctx, upperTitle, margin + 72, top, headSize, 2, 1, 0, foreground, 0, 5)
     const titleW = measureText(ctx, upperTitle, 2, headSize) + 5 * upperTitle.length
     drawText(ctx, String(dates[i].year), margin + 94 + titleW, top, headSize, 2, 1, 0, col, 0, 3)
 
@@ -395,7 +403,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     const xx = W - margin - 24
     const ny = top - 10
     drawText(ctx, 'N', xx, ny - 24, 19, 1, 0.93, 0.5)
-    ctx.fillStyle = hexRgba(WHITE, 0.94)
+    ctx.fillStyle = hexRgba(foreground, 0.94)
     ctx.beginPath()
     ctx.moveTo(xx, ny - 13)
     ctx.lineTo(xx - 13, ny + 24)
@@ -421,7 +429,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
       const baseSz = portrait ? 89 : 77
       const measured = Math.max(1, measureText(ctx, s, 0, baseSz))
       const sz = Math.min(baseSz, Math.floor(((portrait ? 920 : 990) * baseSz) / measured))
-      drawText(ctx, s, margin - 2, by + shift, sz, 0, a * fade, 0, WHITE, 1.6)
+      drawText(ctx, s, margin - 2, by + shift, sz, 0, a * fade, 0, foreground, 1.6)
     }
     drawText(ctx, 'My year in motion', margin - 2, by, portrait ? 87 : 74, 3, 1 - a)
 
@@ -445,20 +453,22 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
 
     drawRuler(ctx, i, portrait ? H - 306 : H - 83, margin)
 
+    // The canvas is also the source of clips, full films and share posters.
+    if (style !== 'satellite') {
+      const source = style === 'trails' ? '' : style === 'terrain' ? 'Natural Earth · NOAA ETOPO 2022 · ' : 'Natural Earth · '
+      const credit = source + 'Places © GeoNames · CC BY 4.0'
+      drawText(ctx, credit, centerX, H - (portrait ? 92 : 15), portrait ? 23 : 17, 1, 0.84, 0.5)
+      return
+    }
+    const source = 'EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH'
+    const licence = 'Contains modified Copernicus Sentinel data 2016'
+    const credit = 'CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/'
     if (portrait) {
-      drawText(ctx, 'EOxCloudless   /   https://cloudless.eox.at by EOX IT Services GmbH', W * 0.5, H - 67, 18, 1, 0.8, 0.5)
-      drawText(ctx, 'Contains modified Copernicus Sentinel data 2025   /   CC BY-NC-SA 4.0', W * 0.5, H - 40, 18, 1, 0.8, 0.5)
+      drawText(ctx, source, centerX, H - 152, 23, 1, 0.91, 0.5)
+      drawText(ctx, licence, centerX, H - 122, 23, 1, 0.91, 0.5)
+      drawText(ctx, credit, centerX, H - 92, 23, 1, 0.91, 0.5)
     } else {
-      drawText(
-        ctx,
-        'EOxCloudless   /   https://cloudless.eox.at by EOX IT Services GmbH   /   Contains modified Copernicus Sentinel data 2025   /   CC BY-NC-SA 4.0',
-        W * 0.5,
-        H - 13,
-        15,
-        1,
-        0.77,
-        0.5
-      )
+      drawText(ctx, source + ' · ' + licence + ' · ' + credit, centerX, H - 15, 17, 1, 0.91, 0.5)
     }
   }
 
@@ -466,7 +476,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     const r = portrait ? 16.5 : 13
     const f = Math.sin((2 * Math.PI * frames.t[i]) / 1.38)
     const rg = ctx.createRadialGradient(x, y, 0, x, y, r * 5)
-    rg.addColorStop(0, WHITE)
+    rg.addColorStop(0, foreground)
     rg.addColorStop(0.15, hexRgba(col, 0.88))
     rg.addColorStop(0.36, hexRgba(col, 0.31))
     rg.addColorStop(0.66, hexRgba(col, 0.07))
@@ -476,7 +486,7 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     ctx.arc(x, y, r * 5, 0, Math.PI * 2)
     ctx.fill()
 
-    ctx.strokeStyle = hexRgba(WHITE, 0.6 - 0.19 * f)
+    ctx.strokeStyle = hexRgba(foreground, 0.6 - 0.19 * f)
     ctx.lineWidth = 1.8
     ctx.beginPath()
     ctx.arc(x, y, r * (1.83 + 0.2 * f), 0, Math.PI * 2)
@@ -506,6 +516,25 @@ export function createFilmRenderer({ route, frames, places, stops = [], portrait
     const tipY = (frames.pathY[i] - frames.camY[i]) * sc + centerY
 
     const sharp = atlas.draw(ctx, frames.camX[i], frames.camY[i], frames.width[i], W, H, portrait, mode, onAsyncTile)
+    if (style === 'trails') {
+      // Stop positions accumulate along the path, including stops whose
+      // labels have faded. Never reveal a destination before arrival.
+      for (const pin of pins) {
+        if (pin.frame > i) continue
+        const x = (pin.x - frames.camX[i]) * sc + centerX
+        const y = (pin.y - frames.camY[i]) * sc + centerY
+        if (x < -18 || y < -18 || x > W + 18 || y > H + 18) continue
+        const color = PAL[frameMonths[pin.frame]]
+        ctx.fillStyle = hexRgba(color, 0.13)
+        ctx.beginPath()
+        ctx.arc(x, y, 14, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = color
+        ctx.beginPath()
+        ctx.arc(x, y, 4.5, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
     drawRoutes(ctx, i, sc, col)
     drawLabels(ctx, i)
     drawHud(ctx, i, col)

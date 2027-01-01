@@ -98,6 +98,10 @@ test('packed 65k-place binary gazetteer and demo tiles unpack and select sparse 
   // Unpack demo-tiles.pack and verify JPEG SOI magic on every bundled tile
   const tileBuf = readFileSync(join(ROOT, 'public', 'assets', 'demo-tiles.pack'))
   const tiles = unpackDemoTiles(tileBuf.buffer.slice(tileBuf.byteOffset, tileBuf.byteOffset + tileBuf.byteLength))
+  // Reject old packs rather than applying the 2016 credits to a cached 2025 demo.
+  const oldHeader = new ArrayBuffer(8)
+  new DataView(oldHeader).setUint32(0, 0x52465450, true)
+  assert.throws(() => unpackDemoTiles(oldHeader), /Invalid demo tile pack/)
   assert.equal(tiles.size, 162)
   for (const bytes of tiles.values()) {
     assert.equal(bytes[0], 0xff)
@@ -295,8 +299,11 @@ test('ZIP auto-extractor unpacks deflated Takeout Timeline.json directly in memo
   assert.equal(parsed.points.length, 2322)
 })
 
-test('static Vercel build produces mangled, source-map-free dist bundle and functional worker', async () => {
-  const info = buildStaticSite()
+test('static build produces mangled, source-map-free dist bundle and functional worker', async t => {
+  const outputDir = mkdtempSync(join(tmpdir(), 'roamframe-build-'))
+  t.after(() => rmSync(outputDir, { recursive: true, force: true }))
+  const info = buildStaticSite({ outputDir })
+  assert.doesNotMatch(readFileSync(join(info.distDir, 'index.html'), 'utf8'), /name="roamframe-cloudflare"/)
   const files = readdirSync(info.distDir)
   assert.ok(files.includes('index.html'))
   assert.ok(files.includes(info.appFile))

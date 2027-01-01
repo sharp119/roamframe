@@ -9,7 +9,6 @@ import { packAssets } from './pack-assets.js'
 
 const ROOT = join(import.meta.dirname, '..')
 const PUBLIC = join(ROOT, 'public')
-const DIST = join(ROOT, 'dist')
 
 const KEYWORDS = new Set([
   'await','break','case','catch','class','const','continue','debugger','default','delete',
@@ -344,8 +343,9 @@ function hashOf(content) {
   return createHash('sha256').update(content).digest('hex').slice(0, 10)
 }
 
-export function buildStaticSite() {
-  rmSync(DIST, { recursive: true, force: true })
+export function buildStaticSite({ outputDir, cloudflare = false } = {}) {
+  const DIST = outputDir ?? join(ROOT, 'dist')
+  if (!outputDir) rmSync(DIST, { recursive: true, force: true })
   mkdirSync(join(DIST, 'assets'), { recursive: true })
 
   // Pack fresh binary assets into both public/assets (for local dev/tests) and dist/assets
@@ -357,7 +357,7 @@ export function buildStaticSite() {
   copyFileSync(join(PUBLIC, 'demo.json'), join(DIST, 'demo.json'))
   copyFileSync(join(PUBLIC, 'icon.svg'), join(DIST, 'icon.svg'))
   for (const asset of [
-    'alps.jpg', 'DMMono_400Regular.ttf', 'Lora.ttf', 'Sans.ttf', 'Space.ttf',
+    'geography.pack', 'contours.pack', 'relief.pack', 'styles.webp', 'alps.jpg', 'DMMono_400Regular.ttf', 'Lora.ttf', 'Sans.ttf', 'Space.ttf',
     'OFL.txt', 'Lora-OFL.txt', 'Sans-OFL.txt', 'Space-OFL.txt'
   ]) {
     const src = join(PUBLIC, 'assets', asset)
@@ -371,7 +371,7 @@ export function buildStaticSite() {
 
   // 2. Bundle & minify main application graph
   const appJs = bundleModules(
-    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'engine-draw.js', 'engine-mp4.js', 'app.js'],
+    ['route.js', 'hero.js', 'record.js', 'renders.js', 'engine-plan.js', 'engine-analytics.js', 'engine-report.js', 'engine-tiles.js', 'map-styles.js', 'engine-draw.js', 'engine-mp4.js', 'metrics.js', 'app.js'],
     { "new Worker('worker.js', { type: 'module' })": `new Worker('${workerFile}')` }
   )
   const appFile = `a.${hashOf(appJs)}.js`
@@ -385,10 +385,19 @@ export function buildStaticSite() {
   // 4. Rewrite & minify index.html
   const html = minifyHtml(
     readFileSync(join(PUBLIC, 'index.html'), 'utf8')
+      .replace('<!-- cloudflare -->', cloudflare ? '<meta name="roamframe-cloudflare" content="1">' : '')
       .replace('href="style.css"', `href="${cssFile}"`)
       .replace('<script type="module" src="app.js"></script>', `<script defer src="${appFile}"></script>`)
   )
   writeFileSync(join(DIST, 'index.html'), html)
+
+  if (cloudflare) {
+    for (const file of ['insights.html', 'insights.css', 'insights.js']) {
+      copyFileSync(join(ROOT, 'dashboard', file), join(DIST, file))
+    }
+    writeFileSync(join(DIST, '_routes.json'), JSON.stringify({ version: 1, include: ['/api/*'], exclude: [] }))
+    copyFileSync(join(ROOT, 'scripts', '_headers'), join(DIST, '_headers'))
+  }
 
   return {
     distDir: DIST,
@@ -403,7 +412,7 @@ export function buildStaticSite() {
 }
 
 if (import.meta.main) {
-  const res = buildStaticSite()
+  const res = buildStaticSite({ cloudflare: process.argv.includes('--cloudflare') })
   console.log(
     `Built static dist/: ${res.appFile} (${(res.appBytes / 1024).toFixed(1)} KiB), ` +
     `${res.workerFile} (${(res.workerBytes / 1024).toFixed(1)} KiB), ` +

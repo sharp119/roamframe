@@ -108,7 +108,7 @@ export function packAssets(outDir = join(import.meta.dirname, '..', 'public', 'a
   let dataOffset = indexBytes
   const totalPackBytes = indexBytes + entries.reduce((sum, e) => sum + e.data.length, 0)
   const pack = Buffer.allocUnsafe(totalPackBytes)
-  pack.writeUInt32LE(0x52465450, 0) // "RFTP"
+  pack.writeUInt32LE(0x52465432, 0) // RFT2: pre-graded EOxCloudless 2016 demo
   pack.writeUInt32LE(entries.length, 4)
   let idxPos = 8
   for (const e of entries) {

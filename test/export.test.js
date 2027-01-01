@@ -51,3 +51,24 @@ test('a missing satellite tile stops the export before a blank frame is recorded
   const frames = { camX: [2], camY: [2], width: [130] }
   await assert.rejects(createTileAtlas().prefetchWindow(frames, false, 'satellite', 0, 1), /Map detail is unavailable/)
 })
+
+test('live maps use only the 2016 WMTS layer and a separate cache', async t => {
+  const requests = [], opened = []
+  const original = { fetch: globalThis.fetch, caches: globalThis.caches }
+  t.after(() => {
+    globalThis.fetch = original.fetch
+    if (original.caches) globalThis.caches = original.caches
+    else delete globalThis.caches
+  })
+  globalThis.caches = { open: async name => { opened.push(name); return { match: async () => undefined } } }
+  globalThis.fetch = async (url, options) => { requests.push({ url, options }); return { status: 404, ok: false } }
+  const frames = { camX: [2], camY: [2], width: [130] }
+  await assert.rejects(createTileAtlas().prefetchWindow(frames, false, 'satellite', 0, 1), /Map detail is unavailable/)
+  assert.ok(requests.length && opened.length)
+  assert.deepEqual([...new Set(opened)], ['roamframe-eox-2016-v1'])
+  for (const { url, options } of requests) {
+    assert.match(url, /^https:\/\/tiles\.maps\.eox\.at\/wmts\/1\.0\.0\/s2cloudless_3857\/default\/g\/\d+\/\d+\/\d+\.jpg$/)
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.referrerPolicy, 'no-referrer')
+  }
+})

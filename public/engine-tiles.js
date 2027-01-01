@@ -5,8 +5,10 @@
 
 import { WORLD } from './engine-plan.js'
 
-const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g'
-const CACHE_NAME = 'roamframe-eox-2025-v1'
+// EOX's unnumbered WMTS layer is the CC BY 4.0 2016 mosaic.
+// Never fall back to the newer, non-commercial layers.
+const TILE_URL = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g'
+const CACHE_NAME = 'roamframe-eox-2016-v1'
 
 // Exact match to OpenCV BGR: (v/255)^1.16 * [181, 182, 174] + [26, 17, 4]
 const LUT_R = new Uint8Array(256)
@@ -80,7 +82,7 @@ export function shadeTilePixels(rgba) {
 
 export function unpackDemoTiles(buffer) {
   const view = new DataView(buffer)
-  if (view.getUint32(0, true) !== 0x52465450) throw new Error('Invalid demo tile pack.')
+  if (view.getUint32(0, true) !== 0x52465432) throw new Error('Invalid demo tile pack.')
   const count = view.getUint32(4, true)
   const map = new Map()
   let pos = 8
@@ -112,7 +114,9 @@ export function* tilesInView(cx, cy, width, aspect, z) {
 }
 
 export async function clearTileCache() {
-  if (typeof caches !== 'undefined') await caches.delete(CACHE_NAME)
+  if (typeof caches !== 'undefined') {
+    await Promise.all([caches.delete(CACHE_NAME), caches.delete('roamframe-eox-2025-v1')])
+  }
 }
 
 function makeSurface(w = 256, h = 256) {
@@ -122,7 +126,7 @@ function makeSurface(w = 256, h = 256) {
   return c
 }
 
-export function createTileAtlas({ demoTiles = null } = {}) {
+export function createTileAtlas({ demoTiles = null, paintTile = null } = {}) {
   const gradedCache = new Map() // key "z-x-y" -> 256x256 canvas
   const inflight = new Map()    // key -> Promise<canvas|null>
   const missing = new Set()
@@ -139,7 +143,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
     }
   }
 
-  async function decodeAndShade(blob) {
+  async function decodeTile(blob, graded = false) {
     const bmp = await createImageBitmap(blob)
     if (bmp.width !== 256 || bmp.height !== 256) {
       bmp.close()
@@ -149,6 +153,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
     const ctx = surf.getContext('2d', { willReadFrequently: true })
     ctx.drawImage(bmp, 0, 0)
     bmp.close()
+    if (graded) return surf // Offline demo already has the same colour grade baked in.
     const imgData = ctx.getImageData(0, 0, 256, 256)
     shadeTilePixels(imgData.data)
     ctx.putImageData(imgData, 0, 0)
@@ -163,9 +168,15 @@ export function createTileAtlas({ demoTiles = null } = {}) {
 
     const job = (async () => {
       try {
+        if (paintTile) {
+          const tile = makeSurface()
+          await paintTile(tile.getContext('2d'), z, x, y)
+          putLru(key, tile)
+          return tile
+        }
         if (demoTiles?.has(key)) {
           const bytes = demoTiles.get(key)
-          const surf = await decodeAndShade(new Blob([bytes], { type: 'image/jpeg' }))
+          const surf = await decodeTile(new Blob([bytes], { type: 'image/jpeg' }), true)
           if (surf) { putLru(key, surf); return surf }
         }
         if (mode === 'cached') {
@@ -179,7 +190,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
         if (!res) {
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
-              const net = await fetch(url, { mode: 'cors' })
+              const net = await fetch(url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' })
               if (net.status === 403 || net.status === 404) { missing.add(key); return null }
               if (net.ok) {
                 if (cacheApi) await cacheApi.put(url, net.clone()).catch(() => {})
@@ -193,7 +204,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
           }
         }
         if (!res) return null
-        const surf = await decodeAndShade(await res.blob())
+        const surf = await decodeTile(await res.blob())
         if (!surf) { missing.add(key); return null }
         putLru(key, surf)
         return surf
@@ -237,7 +248,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
 
   function levels(width, portrait, maxZoom) {
     const pixels = portrait ? 1080 : 1920
-    const aim = Math.max(0, Math.min(maxZoom, Math.log2((pixels * WORLD) / width / 256) - 0.72))
+    const aim = Math.max(0, Math.min(maxZoom, Math.log2((pixels * WORLD) / width / 256) - (paintTile ? 0.25 : 0.72)))
     const z = Math.floor(aim)
     const f = aim - z
     const out = [[z, 1.0]]
@@ -281,11 +292,11 @@ export function createTileAtlas({ demoTiles = null } = {}) {
   function draw(ctx, camX, camY, width, W, H, portrait, mode, onUpdate) {
     notifyUpdate = onUpdate || null
     let sharp = true
-    ctx.fillStyle = '#0d2231'
+    ctx.fillStyle = paintTile ? '#71848b' : '#0d2231'
     ctx.fillRect(0, 0, W, H)
 
     const aspect = portrait ? 1920 / 1080 : 1080 / 1920
-    const maxZoom = mode === 'cached' ? 9 : 11
+    const maxZoom = paintTile ? 13 : mode === 'cached' ? 9 : 11
     const cy = adjustY(camY, width, portrait)
     const lvls = levels(width, portrait, maxZoom)
 
@@ -310,7 +321,7 @@ export function createTileAtlas({ demoTiles = null } = {}) {
   // Stop between frames, leaving room for the last frame and outstanding preview requests.
   async function prefetchWindow(frames, portrait, mode, startFrame, stopFrame, signal, onProgress) {
     const aspect = portrait ? 1920 / 1080 : 1080 / 1920
-    const maxZoom = mode === 'cached' ? 9 : 11
+    const maxZoom = paintTile ? 13 : mode === 'cached' ? 9 : 11
     liveQueue.length = 0
     notifyUpdate = null
     const keys = new Map()

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Roamframe · Insights</title>
+<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/insights.css">
+<script defer src="/insights.js"></script>
+</head>
+<body>
+<header><a href="/"><img src="/icon.svg" width="32" height="32" alt="">Roamframe</a><span>Private insights</span><button id="lock" hidden>Lock</button></header>
+<main>
+<form id="login">
+  <h1>Studio insights</h1>
+  <p>Enter the read-only key for this deployment. It stays in memory until you lock or reload this page.</p>
+  <label for="key">Dashboard key</label>
+  <input id="key" type="password" required autocomplete="off" spellcheck="false" maxlength="64">
+  <button>View insights</button>
+</form>
+<p id="message" role="status"></p>
+<div id="report" hidden>
+  <div class="row"><h1>Overview</h1>
+    <div class="controls"><select id="period" aria-label="Date range"><option value="1">Today</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option></select><button id="refresh">Refresh</button></div>
+  </div>
+  <p id="asof"></p>
+  <div class="numbers" id="numbers"></div>
+  <section>
+    <div class="row"><h2>Map styles</h2>
+      <select id="source" aria-label="Trip source"><option value="">All trips</option><option value="import">Imported trips</option><option value="demo">Demo trips</option></select>
+    </div>
+    <p>Views count visible style changes, including the first map. Clips and full films count successful exports. Switching back counts another view.</p>
+    <div class="scroll"><table><thead><tr><th>Style</th><th>Views</th><th>Export starts</th><th>Clips</th><th>Full films</th><th>Failed</th><th>Cancelled</th></tr></thead><tbody id="styles"></tbody></table></div>
+    <div id="render" class="groups"></div>
+  </section>
+  <div class="pair">
+    <section><h2>Page views</h2><p>Includes reloads, even without usage opt-in.</p><div id="chart"></div><div class="row" id="dates"></div></section>
+    <section><h2>Import progress</h2><p>Visits reaching each step or further. Drop shows visits yet to reach the next step. Active visits can still progress.</p>
+      <table><thead><tr><th>Step</th><th>Reached</th><th>Drop</th></tr></thead><tbody id="steps"></tbody></table>
+    </section>
+  </div>
+  <section><h2>Audience</h2><p>Opted-in visits. Country comes from the network connection. Referral sites outside known channels are grouped as other.</p><div id="audience" class="groups"></div></section>
+  <section><h2>Studio activity</h2><p>Includes demos. Time and size ranges show upper bounds. Save clicks indicate intent.</p><div id="activity" class="groups"></div></section>
+  <footer>Each visit starts on opt-in, a new page load or a tracked action after 30 minutes of inactivity. Visitors are estimated by browser. Returning browsers visited on a previous UTC day within the past 30 days. Conversion counts visitors completing a full film from their own import. Earlier event counts may predate visitor and style tracking.</footer>
+</div>
+</main>
+</body>
+</html>
